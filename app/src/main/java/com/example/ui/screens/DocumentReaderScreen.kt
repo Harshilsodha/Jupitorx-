@@ -57,9 +57,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Tune
@@ -348,6 +352,10 @@ fun DocumentReaderScreen(
     var trackedPage by remember(document.id) { mutableIntStateOf(document.lastPage.coerceAtLeast(1)) }
     var errorMessage by remember(document.id) { mutableStateOf<String?>(null) }
     var isPermissionError by remember(document.id) { mutableStateOf(false) }
+    var reloadKey by remember(document.id) { mutableIntStateOf(0) }
+    var fallbackTriggered by remember(document.id) { mutableStateOf(false) }
+    var isFallbackLoading by remember(document.id) { mutableStateOf(false) }
+    var showFallbackBanner by remember(document.id) { mutableStateOf(true) }
 
     // Effective reader paper palette (never forces a full document reload when changed)
     val effectiveModeKey = remember(paperMode, colors.isDark) {
@@ -430,12 +438,15 @@ fun DocumentReaderScreen(
         label = "reader_zoom"
     )
 
-    // Load document ONLY when document ID or URI changes (NOT on theme/paper toggle)
-    LaunchedEffect(document.id, document.uriString) {
+    // Load document ONLY when document ID, URI, or explicit retry changes (NOT on theme/paper toggle)
+    LaunchedEffect(document.id, document.uriString, reloadKey) {
         isLoading = true
         isWebAssetReady = false
         errorMessage = null
         isPermissionError = false
+        fallbackTriggered = false
+        isFallbackLoading = false
+        showFallbackBanner = true
         zoomScale = 1f
         panOffset = Offset.Zero
 
@@ -486,6 +497,50 @@ fun DocumentReaderScreen(
                 }
             }
             isLoading = false
+        }
+    }
+
+    val triggerOfficeFallback: (ParsedDocument.AssetWebViewDocument, String) -> Unit = { assetDoc, reason ->
+        if (!fallbackTriggered && !isFallbackLoading) {
+            fallbackTriggered = true
+            isFallbackLoading = true
+            scope.launch {
+                val fallbackResult = UniversalDocumentEngine.loadNativeFallback(
+                    context = context,
+                    uriString = document.uriString,
+                    stagedFilePath = assetDoc.docFilePath,
+                    displayName = document.displayName,
+                    format = assetDoc.format,
+                    isDark = effectiveModeKey == "dark" || effectiveModeKey == "oled"
+                )
+                fallbackResult.onSuccess { richDoc ->
+                    parsedDocument = richDoc
+                    totalPages = richDoc.totalPages.coerceAtLeast(1)
+                    trackedPage = document.lastPage.coerceIn(1, totalPages)
+                    isWebAssetReady = true
+                    errorMessage = null
+                }.onFailure {
+                    isWebAssetReady = true
+                    errorMessage = reason.ifBlank {
+                        "Could not render this ${assetDoc.format.name} file. It may be encrypted or damaged."
+                    }
+                }
+                isFallbackLoading = false
+            }
+        }
+    }
+
+    // Watchdog: if the offline JS WebView hangs (e.g., slow/corrupt file), auto-fallback to pure-Kotlin parser
+    val currentAssetDoc = parsedDocument as? ParsedDocument.AssetWebViewDocument
+    LaunchedEffect(currentAssetDoc?.docFilePath, isWebAssetReady, fallbackTriggered) {
+        if (currentAssetDoc != null && !isWebAssetReady && !fallbackTriggered && errorMessage == null) {
+            delay(12_000L)
+            if (!isWebAssetReady && !fallbackTriggered && errorMessage == null) {
+                triggerOfficeFallback(
+                    currentAssetDoc,
+                    "This ${currentAssetDoc.format.name} file took too long to render."
+                )
+            }
         }
     }
 
@@ -759,7 +814,9 @@ fun DocumentReaderScreen(
                         message = errorMessage.orEmpty(),
                         primaryActionLabel = if (isPermissionError && !document.isSample) "Choose file again" else "Open with another app",
                         showPrimaryAction = !document.isSample,
-                        onPrimaryAction = if (isPermissionError) onChooseFileAgain else onOpenWithAnotherApp
+                        onPrimaryAction = if (isPermissionError) onChooseFileAgain else onOpenWithAnotherApp,
+                        showRetryAction = !document.isSample && !isPermissionError,
+                        onRetry = { reloadKey++ }
                     )
                 }
 
@@ -801,35 +858,46 @@ fun DocumentReaderScreen(
                             },
                             onPageChanged = { page -> trackedPage = page },
                             onError = { msg ->
-                                isWebAssetReady = true
-                                errorMessage = msg.ifBlank {
-                                    "Could not render this ${assetDoc.format.name} file. It may be encrypted or damaged."
-                                }
+                                triggerOfficeFallback(assetDoc, msg)
                             },
                             onTapToggleChrome = { showChrome = !showChrome }
                         )
                         if (!isWebAssetReady) {
-                            Box(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .background(readerOuterBg),
-                                contentAlignment = Alignment.Center
+                                    .background(readerOuterBg)
+                                    .statusBarsPadding()
+                                    .padding(top = 74.dp, start = 14.dp, end = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(colors.card.copy(alpha = 0.85f))
+                                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     CircularProgressIndicator(
                                         color = colors.accent,
-                                        strokeWidth = 3.dp,
-                                        modifier = Modifier.size(34.dp)
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = "Rendering ${assetDoc.format.name} offline…",
-                                        style = JupitorxTextStyles.FileDetail,
+                                        text = if (isFallbackLoading) {
+                                            "Switching to fast offline preview…"
+                                        } else {
+                                            "Opening ${assetDoc.format.name}…"
+                                        },
+                                        style = JupitorxTextStyles.FileDetail.copy(fontSize = 12.5.sp),
                                         color = readerTextSecondary
                                     )
                                 }
+                                val shimmerRatio = if (assetDoc.format == com.example.data.reader.DocumentFormat.PPTX) 1.6f else 0.78f
+                                PdfPageShimmerPlaceholder(aspectRatio = shimmerRatio)
+                                PdfPageShimmerPlaceholder(aspectRatio = shimmerRatio)
                             }
                         }
                     }
@@ -837,15 +905,62 @@ fun DocumentReaderScreen(
 
                 parsedDocument is ParsedDocument.RichHtmlDocument -> {
                     val richDoc = parsedDocument as ParsedDocument.RichHtmlDocument
-                    OfflineRichDocumentWebView(
-                        html = richDoc.html,
-                        totalPages = richDoc.totalPages,
-                        initialPage = document.lastPage,
-                        backgroundColor = readerOuterBg.toArgb(),
-                        onWebViewReady = { wv -> activeRichWebView = wv },
-                        onPageChanged = { page -> trackedPage = page },
-                        onTapToggleChrome = { showChrome = !showChrome }
-                    )
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        OfflineRichDocumentWebView(
+                            html = richDoc.html,
+                            totalPages = richDoc.totalPages,
+                            initialPage = document.lastPage,
+                            backgroundColor = readerOuterBg.toArgb(),
+                            paperModeKey = effectiveModeKey,
+                            onWebViewReady = { wv -> activeRichWebView = wv },
+                            onPageChanged = { page -> trackedPage = page },
+                            onTapToggleChrome = { showChrome = !showChrome }
+                        )
+                        if (richDoc.isFallbackPreview && showFallbackBanner && showChrome) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = colors.card.copy(alpha = 0.94f),
+                                border = BorderStroke(1.dp, colors.cardBorder),
+                                shadowElevation = if (colors.isDark) 0.dp else 3.dp,
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .statusBarsPadding()
+                                    .padding(top = 68.dp, start = 16.dp, end = 16.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .clickable { showFallbackBanner = false }
+                                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Info,
+                                        contentDescription = null,
+                                        tint = colors.accent,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = "Opened in fast offline preview",
+                                        fontFamily = InterFontFamily,
+                                        fontSize = 12.sp,
+                                        color = colors.textSecondary,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (!document.isSample) {
+                                        Text(
+                                            text = "External app",
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 12.sp,
+                                            color = colors.accent,
+                                            modifier = Modifier.clickable { onOpenWithAnotherApp() }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 parsedDocument is ParsedDocument.ImageDocument -> {
@@ -1242,7 +1357,83 @@ fun DocumentReaderScreen(
             }
         }
 
-        // Bottom-right clickable floating glass page badge (opens Jump-to-Page + Bookmarks sheet)
+        // Subtle reading progress hairline at the very top of the reader viewport
+        if (!isLoading && errorMessage == null && totalPages > 1) {
+            val progressFraction by animateFloatAsState(
+                targetValue = (displayedPage.toFloat() / totalPages.toFloat()).coerceIn(0f, 1f),
+                animationSpec = Motion.uiSpring(reducedMotion),
+                label = "reader_progress_bar"
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(2.5.dp)
+                    .background(colors.accent.copy(alpha = 0.14f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progressFraction)
+                        .height(2.5.dp)
+                        .background(colors.accent)
+                )
+            }
+        }
+
+        // Bottom-left zoom level pill when zoomed in on PDF / Text / Image
+        AnimatedVisibility(
+            visible = !isWebViewMode && zoomScale > 1.05f && !isLoading && errorMessage == null,
+            enter = fadeIn(Motion.uiSpring(reducedMotion)) + slideInVertically(Motion.uiSpring(reducedMotion)) { it / 2 },
+            exit = fadeOut(Motion.uiSpring(reducedMotion)) + slideOutVertically(Motion.uiSpring(reducedMotion)) { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .navigationBarsPadding()
+                .padding(start = 18.dp, bottom = 18.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .liquidGlass(
+                        hazeState = hazeState,
+                        shape = CircleShape,
+                        shadowElevation = 6.dp
+                    )
+                    .clip(CircleShape)
+                    .clickable {
+                        zoomScale = 1f
+                        panOffset = Offset.Zero
+                    }
+                    .padding(horizontal = 14.dp, vertical = 9.dp)
+                    .testTag("reader_zoom_reset"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = String.format(java.util.Locale.US, "%.1f×", zoomScale),
+                    fontFamily = InterFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.5.sp,
+                    color = colors.accent
+                )
+                Text(
+                    text = "Reset",
+                    fontFamily = InterFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 12.sp,
+                    color = colors.textSecondary
+                )
+            }
+        }
+
+        // Bottom-right floating glass quick-navigation pill (prev / unit+page / next)
+        val unitLabel = remember(document.documentType, parsedDocument) {
+            when {
+                document.documentType == DocumentType.SLIDES -> "Slide"
+                document.documentType == DocumentType.EXCEL -> "Sheet"
+                parsedDocument is ParsedDocument.RichHtmlDocument && (parsedDocument as ParsedDocument.RichHtmlDocument).isFixedSlideLayout -> "Slide"
+                parsedDocument is ParsedDocument.RichHtmlDocument && (parsedDocument as ParsedDocument.RichHtmlDocument).isWideTable -> "Sheet"
+                else -> "Page"
+            }
+        }
         AnimatedVisibility(
             visible = showChrome && !isLoading && errorMessage == null &&
                 parsedDocument !is ParsedDocument.UnsupportedLegacyDocument,
@@ -1251,9 +1442,9 @@ fun DocumentReaderScreen(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(end = 18.dp, bottom = 18.dp)
+                .padding(end = 16.dp, bottom = 18.dp)
         ) {
-            Box(
+            Row(
                 modifier = Modifier
                     .liquidGlass(
                         hazeState = hazeState,
@@ -1261,17 +1452,53 @@ fun DocumentReaderScreen(
                         shadowElevation = 6.dp
                     )
                     .clip(CircleShape)
-                    .clickable { showJumpSheet = true }
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-                    .testTag("reader_page_badge")
+                    .padding(horizontal = if (totalPages > 1) 4.dp else 14.dp, vertical = if (totalPages > 1) 2.dp else 9.dp)
+                    .testTag("reader_page_badge"),
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                if (totalPages > 1) {
+                    IconButton(
+                        onClick = { jumpToPage(displayedPage - 1) },
+                        enabled = displayedPage > 1,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .semantics { contentDescription = "Previous $unitLabel" }
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                            contentDescription = null,
+                            tint = if (displayedPage > 1) colors.textPrimary else colors.textSecondary.copy(alpha = 0.35f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
                 Text(
-                    text = if (totalPages > 1) "$displayedPage / $totalPages" else "Page 1",
+                    text = if (totalPages > 1) "$unitLabel $displayedPage / $totalPages" else "$unitLabel 1",
                     fontFamily = InterFontFamily,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
-                    color = colors.textPrimary
+                    fontSize = 12.5.sp,
+                    color = colors.textPrimary,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable { showJumpSheet = true }
+                        .padding(horizontal = if (totalPages > 1) 6.dp else 2.dp, vertical = 6.dp)
                 )
+                if (totalPages > 1) {
+                    IconButton(
+                        onClick = { jumpToPage(displayedPage + 1) },
+                        enabled = displayedPage < totalPages,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .semantics { contentDescription = "Next $unitLabel" }
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = if (displayedPage < totalPages) colors.textPrimary else colors.textSecondary.copy(alpha = 0.35f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             }
         }
 
@@ -1391,12 +1618,28 @@ private fun OfflineRichDocumentWebView(
     totalPages: Int,
     initialPage: Int,
     backgroundColor: Int,
+    paperModeKey: String = "light",
     onWebViewReady: (WebView) -> Unit,
     onPageChanged: (Int) -> Unit,
     onTapToggleChrome: () -> Unit
 ) {
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var lastLoadedHtml by remember { mutableStateOf<String?>(null) }
+    val themedHtml = remember(html, paperModeKey) {
+        if (paperModeKey == "sepia") {
+            html.replace(
+                "</style>",
+                "body { filter: sepia(0.24) brightness(0.97); background: #EFE5D3 !important; }\n</style>"
+            )
+        } else if (paperModeKey == "oled") {
+            html.replace(
+                "</style>",
+                "html, body { background: #000000 !important; }\n</style>"
+            )
+        } else {
+            html
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -1466,8 +1709,8 @@ private fun OfflineRichDocumentWebView(
 
                 webViewRef = this
                 onWebViewReady(this)
-                loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
-                lastLoadedHtml = html
+                loadDataWithBaseURL(null, themedHtml, "text/html", "UTF-8", null)
+                lastLoadedHtml = themedHtml
 
                 if (initialPage > 1 && totalPages > 1) {
                     postDelayed({
@@ -1481,9 +1724,9 @@ private fun OfflineRichDocumentWebView(
         },
         update = { wv ->
             wv.setBackgroundColor(backgroundColor)
-            if (lastLoadedHtml != html) {
-                wv.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
-                lastLoadedHtml = html
+            if (lastLoadedHtml != themedHtml) {
+                wv.loadDataWithBaseURL(null, themedHtml, "text/html", "UTF-8", null)
+                lastLoadedHtml = themedHtml
             }
         }
     )
@@ -1499,7 +1742,9 @@ private fun ReaderErrorCard(
     message: String,
     primaryActionLabel: String,
     showPrimaryAction: Boolean,
-    onPrimaryAction: () -> Unit
+    onPrimaryAction: () -> Unit,
+    showRetryAction: Boolean = false,
+    onRetry: () -> Unit = {}
 ) {
     val colors = JupitorxTheme.colors
     Box(
@@ -1548,8 +1793,43 @@ private fun ReaderErrorCard(
                     color = colors.textSecondary,
                     textAlign = TextAlign.Center
                 )
-                if (showPrimaryAction) {
+                if (showPrimaryAction || showRetryAction) {
                     Spacer(modifier = Modifier.height(6.dp))
+                }
+                if (showRetryAction) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = colors.accent.copy(alpha = 0.10f),
+                        border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.30f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(onClick = onRetry)
+                            .testTag("reader_retry_button")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = null,
+                                tint = colors.accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Try again",
+                                fontFamily = InterFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp,
+                                color = colors.accent
+                            )
+                        }
+                    }
+                }
+                if (showPrimaryAction) {
                     Button(
                         onClick = onPrimaryAction,
                         shape = RoundedCornerShape(14.dp),
@@ -1636,10 +1916,6 @@ private fun OfflineAssetDocumentWebView(
                 destroy()
             }
             webViewRef = null
-            runCatching {
-                val staged = File(doc.docFilePath)
-                if (staged.exists()) staged.delete()
-            }
         }
     }
 
@@ -1675,7 +1951,14 @@ private fun OfflineAssetDocumentWebView(
                 .addPathHandler("/doc/") { path ->
                     if (path == doc.docFileName && docFile.exists()) {
                         runCatching {
-                            WebResourceResponse(docMime, null, FileInputStream(docFile))
+                            WebResourceResponse(
+                                docMime,
+                                null,
+                                200,
+                                "OK",
+                                mapOf("Cache-Control" to "no-store"),
+                                FileInputStream(docFile)
+                            )
                         }.getOrNull()
                     } else {
                         WebResourceResponse(
@@ -1707,7 +1990,7 @@ private fun OfflineAssetDocumentWebView(
                     @Suppress("DEPRECATION")
                     allowUniversalAccessFromFileURLs = false
                     blockNetworkLoads = false // enforced strictly via shouldInterceptRequest + CSP + no INTERNET permission
-                    blockNetworkImage = true
+                    blockNetworkImage = false // allow offline data:/blob: images; external hosts are blocked in shouldInterceptRequest
                     mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                     cacheMode = WebSettings.LOAD_NO_CACHE
                     useWideViewPort = true
@@ -1754,6 +2037,34 @@ private fun OfflineAssetDocumentWebView(
                         view: WebView,
                         request: WebResourceRequest
                     ): Boolean {
+                        return true
+                    }
+
+                    override fun onReceivedError(
+                        view: WebView,
+                        request: WebResourceRequest,
+                        error: android.webkit.WebResourceError
+                    ) {
+                        if (request.isForMainFrame) {
+                            onError("Could not load offline ${doc.format.name} viewer.")
+                        }
+                    }
+
+                    override fun onReceivedHttpError(
+                        view: WebView,
+                        request: WebResourceRequest,
+                        errorResponse: WebResourceResponse
+                    ) {
+                        if (request.isForMainFrame || request.url.path?.startsWith("/doc/") == true) {
+                            onError("Could not read ${doc.format.name} file (HTTP ${errorResponse.statusCode}).")
+                        }
+                    }
+
+                    override fun onRenderProcessGone(
+                        view: WebView,
+                        detail: android.webkit.RenderProcessGoneDetail
+                    ): Boolean {
+                        onError("Offline ${doc.format.name} renderer reset.")
                         return true
                     }
                 }

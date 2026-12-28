@@ -45,4 +45,27 @@ class JupitorxCoreUnitTest {
         assertTrue(PdfToolsEngine.parsePageRanges("abc", totalPages = 5).isFailure)
         assertTrue(PdfToolsEngine.parsePageRanges("1-2-3", totalPages = 5).isFailure)
     }
+
+    @Test
+    fun `document format detects all office and open document formats`() {
+        assertEquals(com.example.data.reader.DocumentFormat.PDF, com.example.data.reader.DocumentFormat.detect(null, "a.pdf"))
+        assertEquals(com.example.data.reader.DocumentFormat.DOCX, com.example.data.reader.DocumentFormat.detect(null, "a.docx"))
+        assertEquals(com.example.data.reader.DocumentFormat.DOCX, com.example.data.reader.DocumentFormat.detect(null, "a.docm"))
+        assertEquals(com.example.data.reader.DocumentFormat.DOC, com.example.data.reader.DocumentFormat.detect(null, "a.doc"))
+        assertEquals(com.example.data.reader.DocumentFormat.PPTX, com.example.data.reader.DocumentFormat.detect(null, "a.pptx"))
+        assertEquals(com.example.data.reader.DocumentFormat.PPTX, com.example.data.reader.DocumentFormat.detect(null, "a.ppsx"))
+        assertEquals(com.example.data.reader.DocumentFormat.PPT, com.example.data.reader.DocumentFormat.detect(null, "a.ppt"))
+        assertEquals(com.example.data.reader.DocumentFormat.XLSX, com.example.data.reader.DocumentFormat.detect(null, "a.xlsx"))
+        assertEquals(com.example.data.reader.DocumentFormat.XLS, com.example.data.reader.DocumentFormat.detect(null, "a.xls"))
+        assertEquals(com.example.data.reader.DocumentFormat.CSV, com.example.data.reader.DocumentFormat.detect(null, "a.csv"))
+        assertEquals(com.example.data.reader.DocumentFormat.CSV, com.example.data.reader.DocumentFormat.detect(null, "a.tsv"))
+        assertEquals(com.example.data.reader.DocumentFormat.RTF, com.example.data.reader.DocumentFormat.detect(null, "a.rtf"))
+        assertEquals(com.example.data.reader.DocumentFormat.ODT, com.example.data.reader.DocumentFormat.detect(null, "a.odt"))
+        assertEquals(com.example.data.reader.DocumentFormat.ODS, com.example.data.reader.DocumentFormat.detect(null, "a.ods"))
+        assertEquals(com.example.data.reader.DocumentFormat.ODP, com.example.data.reader.DocumentFormat.detect(null, "a.odp"))
+        assertEquals(com.example.data.reader.DocumentFormat.TXT, com.example.data.reader.DocumentFormat.detect(null, "a.txt"))
+        assertEquals(com.example.data.reader.DocumentFormat.IMAGE, com.example.data.reader.DocumentFormat.detect(null, "a.png"))
+        assertEquals(com.example.data.reader.DocumentFormat.IMAGE, com.example.data.reader.DocumentFormat.detect(null, "a.svg"))
+    }
 }
+

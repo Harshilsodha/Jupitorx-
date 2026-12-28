@@ -11,8 +11,10 @@
   var stageEl = document.getElementById("docx-stage");
   var pageCount = 1;
   var currentPage = 1;
+  var didFinish = false;
 
   function notifyReady(pages) {
+    didFinish = true;
     pageCount = Math.max(1, pages || 1);
     if (window.AndroidBridge && window.AndroidBridge.onReady) {
       window.AndroidBridge.onReady(pageCount);
@@ -20,12 +22,29 @@
   }
 
   function notifyError(msg) {
-    statusEl.textContent = msg;
-    statusEl.classList.remove("hidden");
+    if (didFinish) return;
+    didFinish = true;
+    var text = String(msg || "Could not render Word document.");
+    if (statusEl) {
+      statusEl.textContent = text;
+      statusEl.classList.remove("hidden");
+    }
     if (window.AndroidBridge && window.AndroidBridge.onError) {
-      window.AndroidBridge.onError(String(msg || "Could not render Word document."));
+      window.AndroidBridge.onError(text);
     }
   }
+
+  window.addEventListener("error", function (ev) {
+    if (!didFinish) {
+      notifyError((ev && ev.message) ? ev.message : "Word viewer script error.");
+    }
+  });
+  window.addEventListener("unhandledrejection", function (ev) {
+    if (!didFinish) {
+      var reason = ev && ev.reason;
+      notifyError((reason && reason.message) ? reason.message : "Could not render Word document.");
+    }
+  });
 
   function notifyPage(p) {
     var clamped = Math.max(1, Math.min(pageCount, p));
@@ -43,18 +62,16 @@
   }
 
   function sanitizeContainer(root) {
-    // Sanitize inline <style> blocks instead of discarding docx-preview layout rules
     var styles = root.querySelectorAll("style");
     var safeCssBlocks = [];
     for (var i = 0; i < styles.length; i++) {
       safeCssBlocks.push(stripExternalCssUrls(styles[i].textContent || ""));
     }
 
-    // Remove script/active elements and sanitize remaining HTML with DOMPurify
     var cleanHtml = DOMPurify.sanitize(root.innerHTML, {
       FORBID_TAGS: ["script", "iframe", "object", "embed", "form", "input", "textarea", "select", "button", "link", "meta", "base", "style"],
       FORBID_ATTR: ["srcset", "formaction", "xlink:href"],
-      ALLOWED_URI_REGEXP: /^(?:data:image\/(?:png|jpeg|jpg|gif|webp|bmp|svg\+xml);|blob:|#)/i,
+      ALLOWED_URI_REGEXP: /^(?:data:image\/(?:png|jpeg|jpg|gif|webp|bmp|svg\+xml|tiff|x-icon|x-emf|x-wmf);|blob:|#)/i,
       ALLOW_DATA_ATTR: false
     });
 
@@ -70,7 +87,6 @@
       root.appendChild(contentWrap.firstChild);
     }
 
-    // Neutralize links so nothing tries to navigate outside the offline sandbox
     var anchors = root.querySelectorAll("a[href]");
     for (var j = 0; j < anchors.length; j++) {
       var href = anchors[j].getAttribute("href") || "";
@@ -79,7 +95,6 @@
       }
     }
 
-    // Enforce Indic font fallbacks for Gujarati & Hindi
     var wrapper = root.querySelector(".docx-wrapper");
     if (wrapper) {
       var nodes = wrapper.querySelectorAll("span, p, td, th, li, h1, h2, h3, h4, h5, h6");
@@ -100,7 +115,6 @@
 
     for (var i = 0; i < sections.length; i++) {
       var sec = sections[i];
-      // Reset any prior scaler transform so we measure true natural page dimensions
       sec.style.transform = "";
       sec.style.marginBottom = "";
       var naturalW = sec.offsetWidth || parseFloat(sec.style.width) || 794;
@@ -110,6 +124,7 @@
       if (!scaler || !scaler.classList.contains("docx-page-scaler")) {
         scaler = document.createElement("div");
         scaler.className = "docx-page-scaler";
+        scaler.style.scrollMarginTop = "90px";
         sec.parentNode.insertBefore(scaler, sec);
         scaler.appendChild(sec);
       }
@@ -149,6 +164,47 @@
     notifyPage(bestIdx + 1);
   }
 
+  async function renderBufferWithRetry(buffer, staging) {
+    var baseOptions = {
+      className: "docx",
+      inWrapper: true,
+      ignoreWidth: false,
+      ignoreHeight: false,
+      ignoreFonts: false,
+      breakPages: true,
+      ignoreLastRenderedPageBreak: false,
+      experimental: false,
+      trimXmlDeclaration: true,
+      useBase64URL: true,
+      renderHeaders: true,
+      renderFooters: true,
+      renderFootnotes: true,
+      renderEndnotes: true
+    };
+    try {
+      await window.docx.renderAsync(buffer, staging, staging, baseOptions);
+    } catch (_firstErr) {
+      // Retry with conservative layout options (handles non-standard fonts & complex headers)
+      staging.innerHTML = "";
+      await window.docx.renderAsync(buffer, staging, staging, {
+        className: "docx",
+        inWrapper: true,
+        ignoreWidth: true,
+        ignoreHeight: true,
+        ignoreFonts: true,
+        breakPages: false,
+        ignoreLastRenderedPageBreak: true,
+        experimental: false,
+        trimXmlDeclaration: true,
+        useBase64URL: true,
+        renderHeaders: false,
+        renderFooters: false,
+        renderFootnotes: false,
+        renderEndnotes: false
+      });
+    }
+  }
+
   async function run() {
     try {
       if (typeof window.JSZip === "undefined" || typeof window.docx === "undefined" || typeof window.DOMPurify === "undefined") {
@@ -165,22 +221,11 @@
       }
 
       var staging = document.createElement("div");
-      await window.docx.renderAsync(buffer, staging, staging, {
-        className: "docx",
-        inWrapper: true,
-        ignoreWidth: false,
-        ignoreHeight: false,
-        ignoreFonts: false,
-        breakPages: true,
-        ignoreLastRenderedPageBreak: false,
-        experimental: false,
-        trimXmlDeclaration: true,
-        useBase64URL: true,
-        renderHeaders: true,
-        renderFooters: true,
-        renderFootnotes: true,
-        renderEndnotes: true
-      });
+      await renderBufferWithRetry(buffer, staging);
+
+      if (!staging.textContent.trim() && staging.querySelectorAll("img, table, svg").length === 0) {
+        throw new Error("No readable content rendered from this DOCX file.");
+      }
 
       sanitizeContainer(staging);
       stageEl.innerHTML = "";
@@ -192,11 +237,9 @@
       var pages = stageEl.querySelectorAll("section.docx").length || 1;
       fitPagesToViewport();
 
-      // Re-fit once embedded images finish decoding
+      requestAnimationFrame(fitPagesToViewport);
       setTimeout(fitPagesToViewport, 250);
-      window.addEventListener("resize", function () {
-        fitPagesToViewport();
-      });
+      window.addEventListener("resize", fitPagesToViewport);
       window.addEventListener("scroll", trackScroll, { passive: true });
 
       notifyReady(pages);
@@ -226,13 +269,7 @@
       wrapper.style.background = bg;
       var sections = wrapper.querySelectorAll("section.docx");
       for (var i = 0; i < sections.length; i++) {
-        if (mode === "sepia") {
-          sections[i].style.filter = "sepia(0.28) brightness(0.97)";
-        } else if (mode === "oled" || mode === "dark") {
-          sections[i].style.filter = "";
-        } else {
-          sections[i].style.filter = "";
-        }
+        sections[i].style.filter = (mode === "sepia") ? "sepia(0.28) brightness(0.97)" : "";
       }
     }
   };

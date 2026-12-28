@@ -93,7 +93,9 @@ sealed interface ParsedDocument {
         val html: String,
         val totalPages: Int,
         val isFixedSlideLayout: Boolean = false,
-        val isWideTable: Boolean = false
+        val isWideTable: Boolean = false,
+        val isFallbackPreview: Boolean = false,
+        val format: DocumentFormat = DocumentFormat.UNKNOWN
     ) : ParsedDocument
 
     data class TextPagesDocument(
@@ -169,6 +171,7 @@ fun buildBaseDocumentHtml(
     border-radius: 12px;
     padding: $pagePadding;
     margin: 0 auto 14px auto;
+    scroll-margin-top: 90px;
     box-shadow: ${if (isDark) "none" else "0 2px 10px rgba(12,22,54,0.06)"};
     overflow: hidden;
   }

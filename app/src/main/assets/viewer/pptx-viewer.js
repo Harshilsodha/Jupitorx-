@@ -11,20 +11,39 @@
   var stageEl = document.getElementById("pptx-stage");
   var slideRecords = [];
   var currentSlide = 1;
+  var didFinish = false;
 
   function notifyReady(count) {
+    didFinish = true;
     if (window.AndroidBridge && window.AndroidBridge.onReady) {
       window.AndroidBridge.onReady(Math.max(1, count || 1));
     }
   }
 
   function notifyError(msg) {
-    statusEl.textContent = msg;
-    statusEl.classList.remove("hidden");
+    if (didFinish) return;
+    didFinish = true;
+    var text = String(msg || "Could not render presentation.");
+    if (statusEl) {
+      statusEl.textContent = text;
+      statusEl.classList.remove("hidden");
+    }
     if (window.AndroidBridge && window.AndroidBridge.onError) {
-      window.AndroidBridge.onError(String(msg || "Could not render presentation."));
+      window.AndroidBridge.onError(text);
     }
   }
+
+  window.addEventListener("error", function (ev) {
+    if (!didFinish) {
+      notifyError((ev && ev.message) ? ev.message : "Presentation viewer script error.");
+    }
+  });
+  window.addEventListener("unhandledrejection", function (ev) {
+    if (!didFinish) {
+      var reason = ev && ev.reason;
+      notifyError((reason && reason.message) ? reason.message : "Could not render presentation.");
+    }
+  });
 
   function notifyPage(p) {
     var total = Math.max(1, slideRecords.length);
@@ -43,13 +62,11 @@
   }
 
   function sanitizeSlideNode(node) {
-    // Convert any drawn <canvas> elements (charts/gradients) to safe static PNG images
-    // before DOMPurify re-parses the markup, since outerHTML drops canvas pixel buffers.
     var canvases = node.querySelectorAll("canvas");
     for (var c = 0; c < canvases.length; c++) {
       var cv = canvases[c];
       try {
-        if (cv.width > 0 && cv.height > 0) {
+        if (cv.width > 0 && cv.height > 0 && cv.parentNode) {
           var img = document.createElement("img");
           img.src = cv.toDataURL("image/png");
           img.style.cssText = cv.style.cssText;
@@ -59,11 +76,10 @@
           cv.parentNode.replaceChild(img, cv);
         }
       } catch (_e) {
-        // Leave out unreadable tainted canvas
+        // Ignore unreadable tainted canvas
       }
     }
 
-    // Capture safe internal <style> rules inside the rendered node if any
     var styles = node.querySelectorAll("style");
     var cssBlocks = [];
     for (var i = 0; i < styles.length; i++) {
@@ -73,7 +89,7 @@
     var cleanHtml = DOMPurify.sanitize(node.outerHTML, {
       FORBID_TAGS: ["script", "iframe", "object", "embed", "form", "input", "textarea", "select", "button", "link", "meta", "base", "style"],
       FORBID_ATTR: ["srcset", "formaction"],
-      ALLOWED_URI_REGEXP: /^(?:data:image\/(?:png|jpeg|jpg|gif|webp|bmp|svg\+xml);|blob:|#)/i,
+      ALLOWED_URI_REGEXP: /^(?:data:image\/(?:png|jpeg|jpg|gif|webp|bmp|svg\+xml|tiff|x-icon);|blob:|#)/i,
       ALLOW_DATA_ATTR: false
     });
 
@@ -90,7 +106,6 @@
       anchors[j].removeAttribute("href");
     }
 
-    // Add Indic font fallbacks for Gujarati & Hindi
     var textEls = holder.querySelectorAll("span, p, div, td, th");
     for (var k = 0; k < textEls.length; k++) {
       var ff = textEls[k].style.fontFamily;
@@ -133,7 +148,29 @@
     notifyPage(bestIdx + 1);
   }
 
+  function extractRawSlides(scratch) {
+    var rawSlides = [];
+    var wrapper = scratch.querySelector(".pptx-preview-wrapper");
+    var candidateParent = wrapper || scratch;
+    var children = candidateParent.children;
+    for (var i = 0; i < children.length; i++) {
+      var el = children[i];
+      if (el.tagName && el.tagName.toLowerCase() !== "style") {
+        rawSlides.push(el);
+      }
+    }
+    if (rawSlides.length === 0 && scratch.children.length > 0) {
+      for (var j = 0; j < scratch.children.length; j++) {
+        if (scratch.children[j].tagName && scratch.children[j].tagName.toLowerCase() !== "style") {
+          rawSlides.push(scratch.children[j]);
+        }
+      }
+    }
+    return rawSlides;
+  }
+
   async function run() {
+    var scratch = null;
     try {
       if (typeof window.pptxPreview === "undefined" || typeof window.DOMPurify === "undefined") {
         throw new Error("Offline presentation libraries failed to load.");
@@ -150,7 +187,7 @@
 
       var baseW = 960;
       var baseH = 540;
-      var scratch = document.createElement("div");
+      scratch = document.createElement("div");
       scratch.style.position = "fixed";
       scratch.style.left = "-99999px";
       scratch.style.top = "0";
@@ -164,27 +201,8 @@
       });
 
       var pptxObj = await viewer.preview(buffer);
+      var rawSlides = extractRawSlides(scratch);
 
-      // Extract real rendered slide elements and aspect ratios
-      var rawSlides = [];
-      var wrapper = scratch.querySelector(".pptx-preview-wrapper");
-      var candidateParent = wrapper || scratch;
-      var children = candidateParent.children;
-      for (var i = 0; i < children.length; i++) {
-        var el = children[i];
-        if (el.tagName && el.tagName.toLowerCase() !== "style") {
-          rawSlides.push(el);
-        }
-      }
-      if (rawSlides.length === 0 && scratch.children.length > 0) {
-        for (var j = 0; j < scratch.children.length; j++) {
-          if (scratch.children[j].tagName.toLowerCase() !== "style") {
-            rawSlides.push(scratch.children[j]);
-          }
-        }
-      }
-
-      // Copy any top-level <style> tags generated by pptx-preview (sanitized against external URLs)
       var topStyles = scratch.querySelectorAll("style");
       var combinedCss = "";
       for (var s = 0; s < topStyles.length; s++) {
@@ -201,7 +219,6 @@
       slideRecords = [];
       var total = rawSlides.length;
       if (total === 0) {
-        document.body.removeChild(scratch);
         throw new Error("No slides could be rendered from this PPTX file.");
       }
 
@@ -216,9 +233,11 @@
 
         var card = document.createElement("div");
         card.className = "slide-card";
+        card.style.scrollMarginTop = "90px";
 
         var viewport = document.createElement("div");
         viewport.className = "slide-viewport";
+        viewport.style.boxShadow = isDark ? "none" : "0 2px 10px rgba(12, 22, 54, 0.08)";
 
         var inner = document.createElement("div");
         inner.className = "slide-inner";
@@ -240,6 +259,7 @@
 
         stageEl.appendChild(card);
         slideRecords.push({
+          card: card,
           viewport: viewport,
           inner: inner,
           naturalW: natW,
@@ -247,7 +267,10 @@
         });
       }
 
-      document.body.removeChild(scratch);
+      if (scratch && scratch.parentNode) {
+        scratch.parentNode.removeChild(scratch);
+        scratch = null;
+      }
       statusEl.classList.add("hidden");
       fitSlidesToWidth();
 
@@ -255,6 +278,9 @@
       window.addEventListener("scroll", trackScroll, { passive: true });
       notifyReady(total);
     } catch (err) {
+      if (scratch && scratch.parentNode) {
+        scratch.parentNode.removeChild(scratch);
+      }
       var msg = (err && err.message) ? err.message : "Could not render this PPTX file. It may be encrypted or damaged.";
       notifyError(msg);
     }
@@ -263,12 +289,15 @@
   window.setReaderTheme = function (mode) {
     document.documentElement.classList.remove("dark", "sepia", "oled");
     var bg = "#E9EEF7";
+    var dark = false;
     if (mode === "dark") {
       document.documentElement.classList.add("dark");
       bg = "#0A0F22";
+      dark = true;
     } else if (mode === "oled") {
       document.documentElement.classList.add("dark", "oled");
       bg = "#000000";
+      dark = true;
     } else if (mode === "sepia") {
       document.documentElement.classList.add("sepia");
       bg = "#EFE5D3";
@@ -277,6 +306,7 @@
     document.body.style.background = bg;
     for (var i = 0; i < slideRecords.length; i++) {
       slideRecords[i].viewport.style.filter = (mode === "sepia") ? "sepia(0.20) brightness(0.97)" : "";
+      slideRecords[i].viewport.style.boxShadow = dark ? "none" : "0 2px 10px rgba(12, 22, 54, 0.08)";
     }
   };
 
@@ -284,8 +314,8 @@
     if (!slideRecords || slideRecords.length === 0) return;
     var targetIdx = Math.max(0, Math.min(slideRecords.length - 1, (parseInt(page, 10) || 1) - 1));
     var target = slideRecords[targetIdx];
-    if (target && target.viewport) {
-      target.viewport.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (target && target.card) {
+      target.card.scrollIntoView({ behavior: "smooth", block: "start" });
       notifyPage(targetIdx + 1);
     }
   };

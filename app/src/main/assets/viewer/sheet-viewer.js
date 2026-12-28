@@ -1,6 +1,7 @@
 (function () {
   "use strict";
 
+  var FIRST_ROW_CHUNK = 150;
   var ROW_CHUNK = 250;
   var MAX_COLS = 120;
 
@@ -31,20 +32,39 @@
   var renderedRowCount = 0;
   var skipMap = Object.create(null);
   var spanMap = Object.create(null);
+  var didFinish = false;
 
   function notifyReady(count) {
+    didFinish = true;
     if (window.AndroidBridge && window.AndroidBridge.onReady) {
       window.AndroidBridge.onReady(Math.max(1, count || 1));
     }
   }
 
   function notifyError(msg) {
-    statusEl.textContent = msg;
-    statusEl.classList.remove("hidden");
+    if (didFinish) return;
+    didFinish = true;
+    var text = String(msg || "Could not render spreadsheet.");
+    if (statusEl) {
+      statusEl.textContent = text;
+      statusEl.classList.remove("hidden");
+    }
     if (window.AndroidBridge && window.AndroidBridge.onError) {
-      window.AndroidBridge.onError(String(msg || "Could not render spreadsheet."));
+      window.AndroidBridge.onError(text);
     }
   }
+
+  window.addEventListener("error", function (ev) {
+    if (!didFinish) {
+      notifyError((ev && ev.message) ? ev.message : "Spreadsheet viewer script error.");
+    }
+  });
+  window.addEventListener("unhandledrejection", function (ev) {
+    if (!didFinish) {
+      var reason = ev && ev.reason;
+      notifyError((reason && reason.message) ? reason.message : "Could not render spreadsheet.");
+    }
+  });
 
   function notifyPage(p) {
     if (window.AndroidBridge && window.AndroidBridge.onPageChanged) {
@@ -143,7 +163,8 @@
       loadMoreWrap.classList.add("hidden");
       return;
     }
-    var end = Math.min(total, renderedRowCount + ROW_CHUNK);
+    var chunkSize = (renderedRowCount === 0) ? FIRST_ROW_CHUNK : ROW_CHUNK;
+    var end = Math.min(total, renderedRowCount + chunkSize);
     var colsToShow = Math.min(activeColCount, MAX_COLS);
     var html = [];
 
