@@ -1,0 +1,6 @@
+{
+  "name": "Jupitorx",
+  "description": "A calm, offline-first Liquid Glass document reader featuring a living sky header, smart file library, favourites, and instant document previews.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

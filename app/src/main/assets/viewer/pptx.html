@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none';" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes" />
+<style>
+  :root {
+    --outer-bg: #E9EEF7;
+    --muted-color: #56617F;
+    --border-color: rgba(12, 22, 54, 0.14);
+    --badge-bg: rgba(255, 255, 255, 0.9);
+  }
+  html.dark {
+    --outer-bg: #0A0F22;
+    --muted-color: #9AA6C8;
+    --border-color: rgba(238, 242, 255, 0.16);
+    --badge-bg: rgba(18, 24, 48, 0.9);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    min-height: 100%;
+    background: var(--outer-bg);
+    font-family: system-ui, -apple-system, 'Inter', 'Noto Sans Gujarati', 'Noto Sans Devanagari', sans-serif;
+    overflow-x: hidden;
+  }
+  body {
+    padding: 96px 10px 92px 10px;
+  }
+  #status {
+    text-align: center;
+    padding: 36px 20px;
+    font-size: 14px;
+    color: var(--muted-color);
+  }
+  #pptx-stage {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+  }
+  .slide-card {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .slide-viewport {
+    width: 100%;
+    position: relative;
+    overflow: hidden;
+    border-radius: 10px;
+    border: 1px solid var(--border-color);
+    background: #FFFFFF;
+  }
+  .slide-inner {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: top left;
+    font-family: 'Noto Sans Gujarati', 'Noto Sans Devanagari', system-ui, sans-serif;
+  }
+  .slide-label {
+    width: 100%;
+    text-align: right;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted-color);
+    padding: 4px 4px 0 4px;
+  }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+  <div id="status">Loading presentation…</div>
+  <div id="pptx-stage"></div>
+  <script src="pptx-preview.umd.js"></script>
+  <script src="purify.min.js"></script>
+  <script src="pptx-viewer.js"></script>
+</body>
+</html>

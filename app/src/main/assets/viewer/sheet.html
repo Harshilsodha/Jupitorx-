@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none';" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes" />
+<style>
+  :root {
+    --outer-bg: #E9EEF7;
+    --card-bg: #FFFFFF;
+    --header-bg: #EEF3FC;
+    --stripe-bg: rgba(12, 22, 54, 0.028);
+    --text-color: #0C1636;
+    --muted-color: #56617F;
+    --border-color: rgba(12, 22, 54, 0.12);
+    --accent: #1F9D63;
+    --accent-bg: rgba(31, 157, 99, 0.12);
+    --tab-bar-bg: rgba(255, 255, 255, 0.94);
+  }
+  html.dark {
+    --outer-bg: #0A0F22;
+    --card-bg: #121830;
+    --header-bg: #1B2447;
+    --stripe-bg: rgba(255, 255, 255, 0.03);
+    --text-color: #EEF2FF;
+    --muted-color: #9AA6C8;
+    --border-color: rgba(238, 242, 255, 0.14);
+    --accent: #4ADE80;
+    --accent-bg: rgba(74, 222, 128, 0.16);
+    --tab-bar-bg: rgba(18, 24, 48, 0.94);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    min-height: 100%;
+    background: var(--outer-bg);
+    color: var(--text-color);
+    font-family: system-ui, -apple-system, 'Inter', 'Noto Sans Gujarati', 'Noto Sans Devanagari', sans-serif;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    padding: 96px 8px 92px 8px;
+  }
+  #tabs-bar {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    gap: 6px;
+    padding: 6px 4px 10px 4px;
+    margin-bottom: 6px;
+    scrollbar-width: none;
+  }
+  #tabs-bar::-webkit-scrollbar { display: none; }
+  .sheet-tab {
+    flex: 0 0 auto;
+    min-height: 36px;
+    padding: 7px 14px;
+    border-radius: 999px;
+    border: 1px solid var(--border-color);
+    background: var(--tab-bar-bg);
+    color: var(--muted-color);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .sheet-tab.active {
+    background: var(--accent-bg);
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  #sheet-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0 4px 8px 4px;
+    font-size: 12px;
+    color: var(--muted-color);
+  }
+  #status {
+    text-align: center;
+    padding: 36px 20px;
+    font-size: 14px;
+    color: var(--muted-color);
+  }
+  .table-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  #table-scroll {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  table {
+    border-collapse: collapse;
+    font-size: 12.5px;
+    line-height: 1.4;
+    min-width: 100%;
+    font-family: system-ui, -apple-system, 'Inter', 'Noto Sans Gujarati', 'Noto Sans Devanagari', sans-serif;
+  }
+  th, td {
+    border: 1px solid var(--border-color);
+    padding: 6px 9px;
+    vertical-align: top;
+    text-align: left;
+    min-width: 64px;
+    max-width: 280px;
+    word-break: break-word;
+    white-space: pre-wrap;
+  }
+  thead th {
+    position: sticky;
+    top: 0;
+    background: var(--header-bg);
+    font-weight: 600;
+    font-size: 11px;
+    color: var(--muted-color);
+    text-align: center;
+    z-index: 2;
+  }
+  td.row-idx, th.row-idx {
+    position: sticky;
+    left: 0;
+    background: var(--header-bg);
+    color: var(--muted-color);
+    font-size: 10.5px;
+    font-weight: 600;
+    text-align: center;
+    min-width: 34px;
+    width: 34px;
+    z-index: 1;
+  }
+  thead th.row-idx { z-index: 3; }
+  tbody tr:nth-child(even) td:not(.row-idx) {
+    background: var(--stripe-bg);
+  }
+  td.num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  tr.header-row td:not(.row-idx) {
+    font-weight: 600;
+    background: var(--header-bg);
+  }
+  #load-more-wrap {
+    text-align: center;
+    padding: 12px;
+  }
+  #load-more-btn {
+    min-height: 44px;
+    padding: 10px 20px;
+    border-radius: 999px;
+    border: 1px solid var(--accent);
+    background: var(--accent-bg);
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+  <div id="status">Loading spreadsheet…</div>
+  <div id="tabs-bar" class="hidden" role="tablist"></div>
+  <div id="sheet-meta" class="hidden">
+    <span id="sheet-title"></span>
+    <span id="sheet-count"></span>
+  </div>
+  <div id="table-card" class="table-card hidden">
+    <div id="table-scroll">
+      <table id="sheet-table">
+        <thead id="sheet-thead"></thead>
+        <tbody id="sheet-tbody"></tbody>
+      </table>
+    </div>
+    <div id="load-more-wrap" class="hidden">
+      <button id="load-more-btn" type="button">Load more rows</button>
+    </div>
+  </div>
+  <script src="xlsx.full.min.js"></script>
+  <script src="purify.min.js"></script>
+  <script src="sheet-viewer.js"></script>
+</body>
+</html>
