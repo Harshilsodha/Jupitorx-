@@ -38,6 +38,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +56,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.CollectionEntity
 import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.JupitorxRadius
+import com.example.ui.theme.JupitorxSpacing
 import com.example.ui.theme.JupitorxTextStyles
 import com.example.ui.theme.JupitorxTheme
 import com.example.ui.theme.liquidGlass
@@ -165,8 +168,9 @@ fun CreateCollectionDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
-        title = { Text("New collection", style = JupitorxTextStyles.SectionTitle) },
+        shape = JupitorxRadius.DialogShape,
+        containerColor = JupitorxTheme.colors.card,
+        title = { Text("New collection", style = JupitorxTextStyles.SectionTitle, color = JupitorxTheme.colors.textPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -175,12 +179,13 @@ fun CreateCollectionDialog(
                     label = { Text("Collection name") },
                     placeholder = { Text("e.g., Assignments, Receipts") },
                     singleLine = true,
+                    shape = RoundedCornerShape(JupitorxRadius.Control),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("collection_name_input")
                 )
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     swatches.forEach { hex ->
@@ -188,6 +193,7 @@ fun CreateCollectionDialog(
                         val isSelected = hex == selectedHex
                         Box(
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .size(if (isSelected) 32.dp else 28.dp)
                                 .clip(CircleShape)
                                 .background(color)
@@ -208,19 +214,15 @@ fun CreateCollectionDialog(
             }
         },
         confirmButton = {
-            Button(
-                onClick = { if (name.isNotBlank()) onCreate(name.trim(), selectedHex) },
+            JupitorxPrimaryButton(
+                text = "Create",
                 enabled = name.isNotBlank(),
-                shape = RoundedCornerShape(12.dp),
+                onClick = { if (name.isNotBlank()) onCreate(name.trim(), selectedHex) },
                 modifier = Modifier.testTag("collection_create_confirm")
-            ) {
-                Text("Create", fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
-            }
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", fontFamily = InterFontFamily)
-            }
+            JupitorxTextButton(text = "Cancel", onClick = onDismiss)
         }
     )
 }
@@ -235,8 +237,9 @@ fun PickCollectionDialog(
     val colors = JupitorxTheme.colors
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
-        title = { Text("Add to collection", style = JupitorxTextStyles.SectionTitle) },
+        shape = JupitorxRadius.DialogShape,
+        containerColor = colors.card,
+        title = { Text("Add to collection", style = JupitorxTextStyles.SectionTitle, color = colors.textPrimary) },
         text = {
             if (collections.isEmpty()) {
                 Text(
@@ -253,16 +256,16 @@ fun PickCollectionDialog(
                         val tint = runCatching { Color(android.graphics.Color.parseColor(col.accentHex)) }
                             .getOrDefault(colors.accent)
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(JupitorxRadius.Control),
                             color = colors.subtleChipSurface,
                             border = BorderStroke(1.dp, colors.cardBorder),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(JupitorxRadius.Control))
                                 .clickable { onPickCollection(col) }
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
@@ -284,18 +287,10 @@ fun PickCollectionDialog(
             }
         },
         confirmButton = {
-            Button(
-                onClick = onCreateNew,
-                colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("New collection", fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
-            }
+            JupitorxPrimaryButton(text = "New collection", onClick = onCreateNew)
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", fontFamily = InterFontFamily)
-            }
+            JupitorxTextButton(text = "Close", onClick = onDismiss)
         }
     )
 }

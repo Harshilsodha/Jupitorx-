@@ -124,7 +124,7 @@ enum class ThemeMode(val label: String) {
 }
 
 enum class ReaderPaperMode(val label: String) {
-    MATCH_APP("Auto"),
+    MATCH_APP("Default"),
     LIGHT("Light"),
     SEPIA("Sepia"),
     DARK("Dark"),
@@ -139,7 +139,7 @@ enum class GlassMode(val label: String) {
 enum class MainTab(val route: String, val label: String) {
     HOME("home", "Home"),
     FILES("files", "Files"),
-    FAVOURITES("favourites", "Favourites")
+    TOOLS("tools", "Tools")
 }
 
 enum class SkyPeriod(

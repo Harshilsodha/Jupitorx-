@@ -25,19 +25,6 @@ class DocumentRepository(
 
     fun observeDocument(id: Long): Flow<DocumentEntity?> = dao.observeDocumentById(id)
 
-    suspend fun ensureSampleDocumentsSeeded() = withContext(Dispatchers.IO) {
-        val prefs = preferencesRepository.preferencesFlow.first()
-        if (!prefs.hasSeededSamples && dao.countDocuments() == 0) {
-            dao.insertDocuments(buildSampleDocuments())
-            preferencesRepository.setHasSeededSamples(true)
-        }
-    }
-
-    suspend fun restoreSampleDocuments() = withContext(Dispatchers.IO) {
-        dao.deleteSampleDocuments()
-        dao.insertDocuments(buildSampleDocuments())
-    }
-
     suspend fun removeSampleDocuments() = withContext(Dispatchers.IO) {
         dao.deleteSampleDocuments()
     }
@@ -81,12 +68,14 @@ class DocumentRepository(
                         fallbackMime = meta?.mimeType ?: existingByUri.mimeType
                     )
                     if (repairedUri != null && repairedUri != existingByUri.uriString) {
+                        val oldUri = existingByUri.uriString
                         val conflict = dao.getDocumentByUri(repairedUri)
                         if (conflict != null && conflict.id != existingByUri.id) {
                             if (existingByUri.isFavourite && !conflict.isFavourite) {
                                 dao.setFavourite(conflict.id, true)
                             }
                             dao.deleteDocumentById(existingByUri.id)
+                            safHelper.deletePrivateCopyIfOwned(oldUri)
                             dao.markOpened(conflict.id, now)
                             return@withContext dao.getDocumentById(conflict.id)
                         }
@@ -99,6 +88,7 @@ class DocumentRepository(
                             sizeBytes = meta?.sizeBytes?.takeIf { it > 0L } ?: existingByUri.sizeBytes,
                             openedAt = now
                         )
+                        safHelper.deletePrivateCopyIfOwned(oldUri)
                         return@withContext dao.getDocumentById(existingByUri.id)
                     }
                 }
@@ -121,12 +111,16 @@ class DocumentRepository(
                 if (!safHelper.isUriDurableAndReadable(existingByMeta.uriString)) {
                     val repairedUri = resolveDurableUri(resolvedMeta.displayName, resolvedMeta.mimeType)
                     if (repairedUri != null) {
+                        val oldUri = existingByMeta.uriString
                         val conflict = dao.getDocumentByUri(repairedUri)
                         if (conflict != null && conflict.id != existingByMeta.id) {
                             if (existingByMeta.isFavourite && !conflict.isFavourite) {
                                 dao.setFavourite(conflict.id, true)
                             }
                             dao.deleteDocumentById(existingByMeta.id)
+                            if (oldUri != repairedUri) {
+                                safHelper.deletePrivateCopyIfOwned(oldUri)
+                            }
                             dao.markOpened(conflict.id, now)
                             return@withContext dao.getDocumentById(conflict.id)
                         }
@@ -139,6 +133,9 @@ class DocumentRepository(
                             sizeBytes = resolvedMeta.sizeBytes,
                             openedAt = now
                         )
+                        if (oldUri != repairedUri) {
+                            safHelper.deletePrivateCopyIfOwned(oldUri)
+                        }
                         return@withContext dao.getDocumentById(existingByMeta.id)
                     }
                 }
@@ -189,6 +186,8 @@ class DocumentRepository(
                     val conflict = dao.getDocumentByUri(newUriStr)
                     if (conflict == null || conflict.id == id) {
                         dao.updateUriString(id, newUriStr)
+                    } else if (newUriStr != conflict.uriString) {
+                        safHelper.deletePrivateCopyIfOwned(newUriStr)
                     }
                 }
             }
@@ -231,6 +230,9 @@ class DocumentRepository(
                 dao.setFavourite(conflict.id, true)
             }
             dao.deleteDocumentById(documentId)
+            if (existing.uriString != durableUriStr) {
+                safHelper.deletePrivateCopyIfOwned(existing.uriString)
+            }
             dao.markOpened(conflict.id, now)
             return@withContext dao.getDocumentById(conflict.id)
         }
@@ -347,8 +349,15 @@ class DocumentRepository(
             dao.insertDocuments(toInsert)
         }
 
-        // Remove entries that no longer exist on disk inside this folder (preserving favourites if needed? Wait: dead URIs can't be opened)
-        val vanished = currentByUri.values.filter { it.uriString !in discoveredUris }
+        // Preserve favourited, bookmarked, or collection-linked entries so a temporary scan gap never destroys user effort
+        val bookmarkedDocIds = dao.observeAllBookmarks().first().map { it.documentId }.toSet()
+        val collectedDocIds = dao.observeAllCollectionLinks().first().map { it.documentId }.toSet()
+        val vanished = currentByUri.values.filter { doc ->
+            doc.uriString !in discoveredUris &&
+                !doc.isFavourite &&
+                doc.id !in bookmarkedDocIds &&
+                doc.id !in collectedDocIds
+        }
         if (vanished.isNotEmpty()) {
             dao.deleteDocumentsByIds(vanished.map { it.id })
         }
@@ -561,7 +570,40 @@ class DocumentRepository(
 
     suspend fun cleanOrphanedPrivateCopies(): Int = withContext(Dispatchers.IO) {
         val uris = dao.getAllDocumentUriStrings().toSet()
-        safHelper.cleanOrphanedPrivateCopies(uris)
+        var removed = safHelper.cleanOrphanedPrivateCopies(uris)
+
+        val remainingUris = dao.getAllDocumentUriStrings().toSet()
+        val duplicates = safHelper.findDuplicatePrivateCopies(remainingUris)
+        for (dup in duplicates) {
+            var keeper = dao.getDocumentByUri(dup.keeperUriString)
+            var canDeleteFile = true
+            for (dupUri in dup.duplicateUriStrings) {
+                val dupDoc = dao.getDocumentByUri(dupUri) ?: continue
+                if (keeper == null) {
+                    dao.updateUriString(dupDoc.id, dup.keeperUriString)
+                    keeper = dao.getDocumentById(dupDoc.id)
+                } else if (dupDoc.id != keeper.id) {
+                    if (dupDoc.isFavourite && !keeper.isFavourite) {
+                        dao.setFavourite(keeper.id, true)
+                    }
+                    if (dupDoc.lastOpenedAt > keeper.lastOpenedAt) {
+                        dao.updateReadingProgress(
+                            id = keeper.id,
+                            lastPage = maxOf(dupDoc.lastPage, 1),
+                            totalPages = maxOf(dupDoc.totalPages, keeper.totalPages, 1),
+                            openedAt = dupDoc.lastOpenedAt
+                        )
+                    }
+                    dao.deleteDocumentById(dupDoc.id)
+                } else {
+                    canDeleteFile = false
+                }
+            }
+            if (canDeleteFile && dup.duplicateFile.exists() && dup.duplicateFile.delete()) {
+                removed++
+            }
+        }
+        removed
     }
 
     suspend fun recordSearch(query: String) = withContext(Dispatchers.IO) {
@@ -583,8 +625,15 @@ class DocumentRepository(
         safHelper.shareDocument(
             uriString = doc.uriString,
             displayName = doc.displayName,
-            mimeType = doc.mimeType,
-            isSample = doc.isSample
+            mimeType = doc.mimeType
+        )
+    }
+
+    fun shareLocalPdf(file: java.io.File) {
+        safHelper.shareDocument(
+            uriString = Uri.fromFile(file).toString(),
+            displayName = file.name,
+            mimeType = "application/pdf"
         )
     }
 
@@ -592,127 +641,7 @@ class DocumentRepository(
         return safHelper.openWithAnotherApp(
             uriString = doc.uriString,
             displayName = doc.displayName,
-            mimeType = doc.mimeType,
-            isSample = doc.isSample
+            mimeType = doc.mimeType
         )
-    }
-
-    private fun buildSampleDocuments(): List<DocumentEntity> {
-        val now = System.currentTimeMillis()
-        val minute = 60_000L
-        val hour = 60 * minute
-        val day = 24 * hour
-
-        return listOf(
-            DocumentEntity(
-                uriString = "sample://field_guide_reading.pdf",
-                displayName = "Calm Reading Principles.pdf",
-                mimeType = "application/pdf",
-                fileType = DocumentType.PDF.name,
-                sizeBytes = 2_480_000L,
-                dateAdded = now - 2 * day,
-                lastOpenedAt = now - 14 * minute,
-                lastPage = 4,
-                totalPages = 12,
-                isFavourite = true,
-                isRecent = true,
-                isSample = true
-            ),
-            DocumentEntity(
-                uriString = "sample://quarterly_notes.docx",
-                displayName = "Monsoon Travel Itinerary.docx",
-                mimeType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                fileType = DocumentType.WORD.name,
-                sizeBytes = 418_000L,
-                dateAdded = now - 3 * day,
-                lastOpenedAt = now - 3 * hour,
-                lastPage = 2,
-                totalPages = 5,
-                isFavourite = false,
-                isRecent = true,
-                isSample = true
-            ),
-            DocumentEntity(
-                uriString = "sample://monthly_budget.xlsx",
-                displayName = "Household Budget 2026.xlsx",
-                mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                fileType = DocumentType.EXCEL.name,
-                sizeBytes = 156_000L,
-                dateAdded = now - 4 * day,
-                lastOpenedAt = now - 1 * day,
-                lastPage = 1,
-                totalPages = 3,
-                isFavourite = true,
-                isRecent = true,
-                isSample = true
-            ),
-            DocumentEntity(
-                uriString = "sample://multilingual_poetry.txt",
-                displayName = "Gujarati & Hindi Reading Note.txt",
-                mimeType = "text/plain",
-                fileType = DocumentType.TEXT.name,
-                sizeBytes = 18_400L,
-                dateAdded = now - 5 * day,
-                lastOpenedAt = now - 2 * day,
-                lastPage = 1,
-                totalPages = 2,
-                isFavourite = false,
-                isRecent = true,
-                isSample = true
-            ),
-            DocumentEntity(
-                uriString = "sample://horizon_sketch.png",
-                displayName = "Coastal Horizon Reference.png",
-                mimeType = "image/png",
-                fileType = DocumentType.IMAGE.name,
-                sizeBytes = 1_820_000L,
-                dateAdded = now - 6 * day,
-                lastOpenedAt = now - 4 * day,
-                lastPage = 1,
-                totalPages = 1,
-                isFavourite = false,
-                isRecent = true,
-                isSample = true
-            )
-        )
-    }
-}
-
-object SampleDocumentContent {
-    fun getSamplePages(uriString: String): List<String> = when (uriString) {
-        "sample://field_guide_reading.pdf" -> listOf(
-            "Chapter 1 — Quiet Surfaces\n\nA reading app should disappear the moment a page opens. Every border, tint, and spacing decision exists to keep your eyes relaxed across long sessions.\n\nIn Jupitorx, generous margins, warm serif rhythm, and high-contrast ink replace visual clutter.",
-            "Chapter 2 — Offline by Default\n\nDocuments belong on your device. No account sign-in, no background uploads, and no ads interrupting a single paragraph.\n\nUsing Android's Storage Access Framework, you choose exactly which files or folders to open, and your reading position stays safely in local Room storage.",
-            "Chapter 3 — Typography That Breathes\n\nSource Serif 4 pairs classic editorial clarity with crisp screen rendering at 17sp and a 1.6 line height. Inter handles compact labels, file sizes, and navigation with calm precision.",
-            "Chapter 4 — Time-of-Day Rhythm\n\nMorning opens cool and bright. Afternoon shines clear blue. Evening softens into violet and rose. Night settles into deep indigo with faint stars.\n\nContinue reading from this page whenever you return to Home.",
-            "Chapter 5 — Fast Filtering\n\nTap PDF, Word, Excel, Images, or Text along the shortcut strip to narrow your desk instantly. Star key documents so they live under Favourites.",
-            "Chapter 6 — Sharing From Anywhere\n\nOpen files directly from WhatsApp, Gmail, or your device Files app into Jupitorx. Every supported format routes smoothly into your library.",
-            "Chapter 7 — Clear vs Frosted Glass\n\nSwitch between Frosted and Clear glass surfaces in Settings, or pause the living sky clouds whenever you prefer a completely still canvas.",
-            "Chapter 8 — Reading Comfort\n\nLight mode uses soft sky-tinted paper (#F3F6FD) instead of harsh pure white, while Dark mode settles into deep slate navy (#070B18) for late-night reading.",
-            "Chapter 9 — Multilingual Support\n\nIndic scripts including Gujarati (ગુજરાતી) and Hindi (हिन्दी) render cleanly using system fallback fonts beside Latin serif typography.",
-            "Chapter 10 — Organized Folders\n\nAdd entire folders from your device via Files → Add folder. Jupitorx remembers persistable permissions so your library stays ready offline.",
-            "Chapter 11 — Gentle Motion\n\nSprings respond smoothly to touch and shrink controls slightly when scrolling so more of your library shines through.",
-            "Chapter 12 — End of Preview\n\nThis sample document illustrates how Jupitorx tracks your page number and progress bar on the Home screen. Open any real PDF from your device to read it natively with Android's built-in PdfRenderer."
-        )
-        "sample://quarterly_notes.docx" -> listOf(
-            "Monsoon Travel Itinerary\n\nDay 1 — Arrival & Evening Walk\nArrive before sunset, check in near the waterfront, and keep the evening light with coastal tea and local food.",
-            "Day 2 — Hills & Viewpoints\nEarly start at 6:30 AM while the clouds sit low over the valley. Pack a light rain jacket, offline maps, and spare water.",
-            "Day 3 — Heritage Quarter\nExplore quiet morning lanes, bookshops, and architectural courtyards before afternoon showers roll in.",
-            "Day 4 — Packing Checklist\n• Waterproof pouch for phone\n• Offline tickets saved as PDF\n• Compact umbrella\n• Notebook & charger",
-            "Day 5 — Return Journey\nConfirm departure time the evening before and leave 45 minutes buffer for wet roads."
-        )
-        "sample://monthly_budget.xlsx" -> listOf(
-            "Sheet 1 — Summary (2026)\n\nCategory         | Planned   | Actual\n-----------------+-----------+---------\nHome & Utilities | ₹24,000   | ₹22,850\nGroceries        | ₹12,000   | ₹11,420\nTransport        | ₹4,500    | ₹3,980\nBooks & Study    | ₹2,500    | ₹2,100\nSavings          | ₹18,000   | ₹18,000",
-            "Sheet 2 — Quarterly Notes\n\nUtilities stayed 4.8% below budget across Q1. Keep transport buffer ready for summer travel.",
-            "Sheet 3 — Goals\n\nEmergency Reserve: 82% complete\nNew Reading Tablet: 54% complete\nAnnual Travel Fund: 68% complete"
-        )
-        "sample://multilingual_poetry.txt" -> listOf(
-            "Multilingual Typography Sample\n\nEnglish:\nEvery file, crystal clear. Designed for quiet focus and effortless offline reading across languages.\n\nગુજરાતી (Gujarati):\nદરેક દસ્તાવેજ, સ્પષ્ટ અને શાંત વાંચન માટે. સવારના આકાશથી રાતના તારાઓ સુધી.\n\nहिन्दी (Hindi):\nहर फ़ाइल, बिल्कुल स्पष्ट और शांत पठन अनुभव के लिए। बिना इंटरनेट, बिना विज्ञापन।",
-            "Reading Comfort Check\n\nIf all three scripts above appear crisp, balanced, and properly shaped with comfortable line height (1.6×), multilingual rendering is working as expected on this device."
-        )
-        "sample://horizon_sketch.png" -> listOf(
-            "Coastal Horizon Reference\n\nThis sample represents an image document. Open any photo, scan, or screenshot from your device using \"Open a file\" to view it at full clarity offline."
-        )
-        else -> listOf("Open a document from your device to view it offline in Jupitorx.")
     }
 }

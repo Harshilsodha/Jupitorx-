@@ -1,8 +1,10 @@
 package com.example.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CreateNewFolder
@@ -29,7 +32,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -52,10 +55,14 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.DocumentEntity
 import com.example.data.model.formatFileSize
 import com.example.data.model.formatRelativeTime
-import com.example.ui.theme.FilePdfColor
-import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.JupitorxRadius
 import com.example.ui.theme.JupitorxTextStyles
 import com.example.ui.theme.JupitorxTheme
+import com.example.ui.theme.ManropeFontFamily
+import com.example.ui.theme.SubtleScrim
+import com.example.ui.theme.formatDocumentText
+import com.example.ui.theme.liquidGlass
+import dev.chrisbanes.haze.HazeState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -64,6 +71,7 @@ import java.util.Locale
 @Composable
 fun DocumentActionsSheet(
     document: DocumentEntity,
+    hazeState: HazeState? = null,
     onDismiss: () -> Unit,
     onToggleFavourite: () -> Unit,
     onRenameRequest: () -> Unit,
@@ -74,160 +82,226 @@ fun DocumentActionsSheet(
     onAddToCollectionRequest: (() -> Unit)? = null
 ) {
     val colors = JupitorxTheme.colors
+    val reducedMotion = LocalReducedMotion.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val contentAlpha = animateFloatAsState(
+        targetValue = if (entered || reducedMotion) 1f else 0f,
+        animationSpec = Motion.fastSpring(reducedMotion),
+        label = "doc_sheet_alpha"
+    )
+    val contentTy = animateFloatAsState(
+        targetValue = if (entered || reducedMotion) 0f else 28f,
+        animationSpec = Motion.sheetSpring(reducedMotion),
+        label = "doc_sheet_ty"
+    )
+
+    val formattedName = remember(document.displayName) {
+        formatDocumentText(document.displayName)
+    }
+    val metaText = remember(document.id, document.sizeBytes, document.lastOpenedAt, document.dateAdded) {
+        val sizeStr = if (document.sizeBytes > 0L) formatFileSize(document.sizeBytes) else document.documentType.badgeLabel
+        val timeStr = when {
+            document.lastOpenedAt > 0L -> formatRelativeTime(document.lastOpenedAt)
+            document.dateAdded > 0L -> formatRelativeTime(document.dateAdded)
+            else -> document.documentType.displayName
+        }
+        "$sizeStr, $timeStr"
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
-        containerColor = if (colors.isDark) Color(0xFF141B35) else Color.White.copy(alpha = 0.96f),
+        shape = JupitorxRadius.SheetTopShape,
+        containerColor = Color.Transparent,
         contentColor = colors.textPrimary,
-        scrimColor = Color(0xFF070B18).copy(alpha = 0.36f)
+        dragHandle = null,
+        scrimColor = SubtleScrim
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 20.dp)
+                .padding(horizontal = 8.dp, vertical = 8.dp)
+                .graphicsLayer {
+                    alpha = contentAlpha.value
+                    translationY = contentTy.value
+                }
+                .liquidGlass(
+                    hazeState = hazeState,
+                    shape = JupitorxRadius.SheetFloatingShape,
+                    shadowElevation = 10.dp,
+                    tintAlpha = 0.55f,
+                    blurRadius = 9.dp
+                )
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(bottom = 16.dp)
-            ) {
-                FileTypeIcon(type = document.documentType, width = 40.dp, height = 48.dp, cornerRadius = 10.dp)
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = document.displayName,
-                        style = JupitorxTextStyles.FileName,
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.MiddleEllipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "${document.documentType.displayName} · ${formatFileSize(document.sizeBytes)}",
-                        style = JupitorxTextStyles.FileDetail,
-                        color = colors.textSecondary
-                    )
-                }
-            }
-
-            HorizontalDivider(color = colors.divider)
-            Spacer(modifier = Modifier.height(8.dp))
-
-            val haptic = LocalHapticFeedback.current
-            val reducedMotion = LocalReducedMotion.current
-            var starPopped by remember { mutableStateOf(false) }
-            val starScaleState = animateFloatAsState(
-                targetValue = if (starPopped && !reducedMotion) 1.30f else 1f,
-                animationSpec = Motion.bouncySpring(reducedMotion),
-                label = "sheet_star_pop"
-            )
-            LaunchedEffect(starPopped) {
-                if (starPopped) {
-                    kotlinx.coroutines.delay(140)
-                    onDismiss()
-                }
-            }
-
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onToggleFavourite()
-                        if (reducedMotion) onDismiss() else starPopped = true
-                    }
-                    .padding(vertical = 14.dp)
-                    .testTag("sheet_action_favourite"),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
-                Icon(
-                    imageVector = if (document.isFavourite || starPopped) Icons.Rounded.Star else Icons.Outlined.StarBorder,
-                    contentDescription = null,
-                    tint = if (document.isFavourite || starPopped) Color(0xFFF5A623) else colors.textPrimary,
+                // Pill grabber
+                Box(
                     modifier = Modifier
-                        .size(22.dp)
-                        .graphicsLayer {
-                            val s = starScaleState.value
-                            scaleX = s
-                            scaleY = s
+                        .align(Alignment.CenterHorizontally)
+                        .padding(bottom = 12.dp)
+                        .size(width = 38.dp, height = 5.dp)
+                        .clip(CircleShape)
+                        .background(colors.textSecondary.copy(alpha = 0.45f))
+                )
+
+                // File summary header
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp)
+                        .padding(bottom = 12.dp)
+                ) {
+                    DocumentThumbnail(
+                        document = document,
+                        width = 38.dp,
+                        height = 48.dp,
+                        cornerRadius = 7.dp
+                    )
+                    Spacer(modifier = Modifier.width(13.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = formattedName,
+                            style = JupitorxTextStyles.FileName,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.MiddleEllipsis
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = metaText,
+                            style = JupitorxTextStyles.FileDetail,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                HorizontalDivider(thickness = 1.dp, color = colors.divider)
+                Spacer(modifier = Modifier.height(4.dp))
+
+                val haptic = LocalHapticFeedback.current
+                var starPopped by remember { mutableStateOf(false) }
+                val starScaleState = animateFloatAsState(
+                    targetValue = if (starPopped && !reducedMotion) 1.25f else 1f,
+                    animationSpec = Motion.bouncySpring(reducedMotion),
+                    label = "sheet_star_pop"
+                )
+                LaunchedEffect(starPopped) {
+                    if (starPopped) {
+                        kotlinx.coroutines.delay(140)
+                        onDismiss()
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleFavourite()
+                            if (reducedMotion) onDismiss() else starPopped = true
                         }
-                )
-                Spacer(modifier = Modifier.width(16.dp))
-                Text(
-                    text = if (document.isFavourite) "Remove favourite" else "Favourite",
-                    style = JupitorxTextStyles.FileName.copy(fontSize = 15.sp),
-                    color = colors.textPrimary
-                )
-            }
-            SheetActionRow(
-                icon = Icons.Outlined.DriveFileRenameOutline,
-                label = "Rename",
-                testTag = "sheet_action_rename",
-                onClick = {
-                    onDismiss()
-                    onRenameRequest()
+                        .padding(horizontal = 10.dp)
+                        .testTag("sheet_action_favourite"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (document.isFavourite || starPopped) Icons.Rounded.Star else Icons.Outlined.StarBorder,
+                        contentDescription = null,
+                        tint = if (document.isFavourite || starPopped) colors.amber else colors.textPrimary,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .graphicsLayer {
+                                val s = starScaleState.value
+                                scaleX = s
+                                scaleY = s
+                            }
+                    )
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Text(
+                        text = if (document.isFavourite) "Remove favourite" else "Favourite",
+                        style = JupitorxTextStyles.FileName,
+                        color = colors.textPrimary
+                    )
                 }
-            )
-            if (onAddToCollectionRequest != null) {
+
                 SheetActionRow(
-                    icon = Icons.Outlined.CreateNewFolder,
-                    label = "Add to collection",
-                    testTag = "sheet_action_collection",
+                    icon = Icons.Outlined.DriveFileRenameOutline,
+                    label = "Rename",
+                    testTag = "sheet_action_rename",
                     onClick = {
                         onDismiss()
-                        onAddToCollectionRequest()
+                        onRenameRequest()
+                    }
+                )
+                if (onAddToCollectionRequest != null) {
+                    SheetActionRow(
+                        icon = Icons.Outlined.CreateNewFolder,
+                        label = "Add to collection",
+                        testTag = "sheet_action_collection",
+                        onClick = {
+                            onDismiss()
+                            onAddToCollectionRequest()
+                        }
+                    )
+                }
+                SheetActionRow(
+                    icon = Icons.Outlined.Share,
+                    label = "Share",
+                    testTag = "sheet_action_share",
+                    onClick = {
+                        onDismiss()
+                        onShare()
+                    }
+                )
+                SheetActionRow(
+                    icon = Icons.Outlined.Info,
+                    label = "Details",
+                    testTag = "sheet_action_details",
+                    onClick = {
+                        onDismiss()
+                        onDetailsRequest()
+                    }
+                )
+                if (document.isRecent) {
+                    SheetActionRow(
+                        icon = Icons.Outlined.HistoryToggleOff,
+                        label = "Remove from recents",
+                        testTag = "sheet_action_remove_recent",
+                        onClick = {
+                            onRemoveFromRecents()
+                            onDismiss()
+                        }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+                HorizontalDivider(thickness = 1.dp, color = colors.divider)
+                Spacer(modifier = Modifier.height(4.dp))
+
+                SheetActionRow(
+                    icon = Icons.Outlined.Delete,
+                    label = "Delete",
+                    iconTint = colors.danger,
+                    labelColor = colors.danger,
+                    testTag = "sheet_action_delete",
+                    onClick = {
+                        onDismiss()
+                        onDeleteRequest()
                     }
                 )
             }
-            SheetActionRow(
-                icon = Icons.Outlined.Share,
-                label = "Share",
-                testTag = "sheet_action_share",
-                onClick = {
-                    onDismiss()
-                    onShare()
-                }
-            )
-            SheetActionRow(
-                icon = Icons.Outlined.Info,
-                label = "Details",
-                testTag = "sheet_action_details",
-                onClick = {
-                    onDismiss()
-                    onDetailsRequest()
-                }
-            )
-            if (document.isRecent) {
-                SheetActionRow(
-                    icon = Icons.Outlined.HistoryToggleOff,
-                    label = "Remove from recents",
-                    testTag = "sheet_action_remove_recent",
-                    onClick = {
-                        onRemoveFromRecents()
-                        onDismiss()
-                    }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-            HorizontalDivider(color = colors.divider)
-            Spacer(modifier = Modifier.height(4.dp))
-
-            SheetActionRow(
-                icon = Icons.Outlined.Delete,
-                label = "Delete",
-                iconTint = FilePdfColor,
-                labelColor = FilePdfColor,
-                testTag = "sheet_action_delete",
-                onClick = {
-                    onDismiss()
-                    onDeleteRequest()
-                }
-            )
         }
     }
 }
@@ -244,9 +318,10 @@ private fun SheetActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .height(50.dp)
+            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp)
+            .padding(horizontal = 10.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -256,12 +331,10 @@ private fun SheetActionRow(
             tint = iconTint,
             modifier = Modifier.size(22.dp)
         )
-        Spacer(modifier = Modifier.width(16.dp))
+        Spacer(modifier = Modifier.width(14.dp))
         Text(
             text = label,
-            fontFamily = InterFontFamily,
-            fontWeight = FontWeight.Medium,
-            fontSize = 15.sp,
+            style = JupitorxTextStyles.FileName,
             color = labelColor
         )
     }
@@ -276,12 +349,12 @@ fun RenameDocumentDialog(
     var text by remember(document.id) { mutableStateOf(document.displayName) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
+        shape = JupitorxRadius.DialogShape,
         containerColor = JupitorxTheme.colors.card,
         title = {
             Text(
                 text = "Rename document",
-                style = JupitorxTextStyles.SectionTitle.copy(fontSize = 18.sp),
+                style = JupitorxTextStyles.SectionTitle.copy(fontSize = 19.sp),
                 color = JupitorxTheme.colors.textPrimary
             )
         },
@@ -290,25 +363,22 @@ fun RenameDocumentDialog(
                 value = text,
                 onValueChange = { text = it },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(JupitorxRadius.Control),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("rename_input")
             )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
+            JupitorxTextButton(text = "Cancel", onClick = onDismiss)
         },
         confirmButton = {
-            TextButton(
-                onClick = { onConfirm(text.trim()) },
+            JupitorxPrimaryButton(
+                text = "Save",
                 enabled = text.isNotBlank(),
+                onClick = { onConfirm(text.trim()) },
                 modifier = Modifier.testTag("rename_confirm_button")
-            ) {
-                Text("Save")
-            }
+            )
         }
     )
 }
@@ -319,36 +389,35 @@ fun DeleteConfirmDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
+    val colors = JupitorxTheme.colors
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
-        containerColor = JupitorxTheme.colors.card,
+        shape = JupitorxRadius.DialogShape,
+        containerColor = colors.card,
         title = {
             Text(
                 text = "Delete document?",
-                style = JupitorxTextStyles.SectionTitle.copy(fontSize = 18.sp),
-                color = JupitorxTheme.colors.textPrimary
+                style = JupitorxTextStyles.SectionTitle.copy(fontSize = 19.sp),
+                color = colors.textPrimary
             )
         },
         text = {
             Text(
                 text = "This removes \"${document.displayName}\" from Jupitorx. Your original device file stays untouched.",
                 style = JupitorxTextStyles.FileDetail.copy(fontSize = 14.sp, lineHeight = 20.sp),
-                color = JupitorxTheme.colors.textSecondary
+                color = colors.textSecondary
             )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
+            JupitorxTextButton(text = "Cancel", onClick = onDismiss)
         },
         confirmButton = {
-            TextButton(
+            JupitorxPrimaryButton(
+                text = "Delete",
+                containerColor = colors.danger,
                 onClick = onConfirm,
                 modifier = Modifier.testTag("delete_confirm_button")
-            ) {
-                Text("Delete", color = FilePdfColor)
-            }
+            )
         }
     )
 }
@@ -361,12 +430,12 @@ fun DocumentDetailsDialog(
     val dateFormat = remember { SimpleDateFormat("dd MMM yyyy, h:mm a", Locale.getDefault()) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
+        shape = JupitorxRadius.DialogShape,
         containerColor = JupitorxTheme.colors.card,
         title = {
             Text(
                 text = "Document details",
-                style = JupitorxTextStyles.SectionTitle.copy(fontSize = 18.sp),
+                style = JupitorxTextStyles.SectionTitle.copy(fontSize = 19.sp),
                 color = JupitorxTheme.colors.textPrimary
             )
         },
@@ -383,15 +452,10 @@ fun DocumentDetailsDialog(
                 if (!document.folderName.isNullOrBlank()) {
                     DetailRow("Folder", document.folderName)
                 }
-                if (document.isSample) {
-                    DetailRow("Origin", "Built-in Sample preview")
-                }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Done")
-            }
+            JupitorxPrimaryButton(text = "Done", onClick = onDismiss)
         }
     )
 }
@@ -401,14 +465,14 @@ private fun DetailRow(label: String, value: String) {
     Column {
         Text(
             text = label,
-            fontFamily = InterFontFamily,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
+            fontFamily = ManropeFontFamily,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
             color = JupitorxTheme.colors.textSecondary
         )
         Text(
             text = value,
-            fontFamily = InterFontFamily,
+            fontFamily = ManropeFontFamily,
             fontSize = 14.sp,
             color = JupitorxTheme.colors.textPrimary
         )

@@ -1,12 +1,7 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,10 +10,12 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,30 +23,26 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,22 +51,58 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.DocumentEntity
 import com.example.data.model.formatFileSize
 import com.example.data.model.formatRelativeTime
-import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.JupitorxRadius
+import com.example.ui.theme.JupitorxSpacing
 import com.example.ui.theme.JupitorxTextStyles
 import com.example.ui.theme.JupitorxTheme
+import com.example.ui.theme.formatDocumentText
 
 /**
- * Clean 72dp document row — intentionally NOT glass, keeping the Living Sky and
- * floating controls visually dominant.
+ * Grouped solid white/navy 24dp card wrapping a vertical list of rows separated by inset dividers.
+ */
+@Composable
+fun GroupedListCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val colors = JupitorxTheme.colors
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = JupitorxRadius.CardShape,
+        color = colors.card,
+        border = if (colors.isDark) BorderStroke(0.5.dp, colors.cardBorder) else null,
+        shadowElevation = if (colors.isDark) JupitorxSpacing.CardElevationDark else JupitorxSpacing.CardElevationLight
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            content = content
+        )
+    }
+}
+
+fun groupedListRowShape(index: Int, totalCount: Int): androidx.compose.ui.graphics.Shape {
+    val r = JupitorxRadius.Card
+    return when {
+        totalCount <= 1 -> JupitorxRadius.CardShape
+        index == 0 -> RoundedCornerShape(topStart = r, topEnd = r)
+        index >= totalCount - 1 -> RoundedCornerShape(bottomStart = r, bottomEnd = r)
+        else -> androidx.compose.ui.graphics.RectangleShape
+    }
+}
+
+/**
+ * Single row item inside a [GroupedListCard] with 40x50dp icon/PDF thumbnail,
+ * 1-line middle-ellipsized bold name, concise metadata, and 48dp three-dot menu.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun DocumentRow(
+fun DocumentListItem(
     document: DocumentEntity,
     onClick: () -> Unit,
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier,
     iconModifier: Modifier = Modifier,
+    showDivider: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     isSelectionMode: Boolean = false,
     isSelected: Boolean = false,
@@ -83,60 +112,54 @@ fun DocumentRow(
     val interactionSource = remember { MutableInteractionSource() }
     val docType = document.documentType
 
-    val metaText = remember(document.id, document.fileType, document.sizeBytes, document.lastOpenedAt, document.folderName) {
-        buildList {
-            add(docType.badgeLabel)
-            if (document.sizeBytes > 0L) add(formatFileSize(document.sizeBytes))
-            if (document.lastOpenedAt > 0L) {
-                add(formatRelativeTime(document.lastOpenedAt))
-            } else if (!document.folderName.isNullOrBlank()) {
-                add(document.folderName)
-            }
-        }.joinToString(" · ")
+    val metaText = remember(document.id, document.fileType, document.sizeBytes, document.lastOpenedAt, document.dateAdded, document.folderName) {
+        val sizeStr = if (document.sizeBytes > 0L) formatFileSize(document.sizeBytes) else docType.badgeLabel
+        val timeStr = when {
+            document.lastOpenedAt > 0L -> formatRelativeTime(document.lastOpenedAt)
+            document.dateAdded > 0L -> formatRelativeTime(document.dateAdded)
+            !document.folderName.isNullOrBlank() -> document.folderName
+            else -> docType.displayName
+        }
+        "$sizeStr, $timeStr"
     }
 
-    val surfaceColor = if (isSelected) colors.accent.copy(alpha = if (colors.isDark) 0.22f else 0.10f) else colors.card
-    val borderColor = if (isSelected) colors.accent else colors.cardBorder
+    val rowBg = if (isSelected) colors.softAccent.copy(alpha = 0.7f) else Color.Transparent
 
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(72.dp)
-            .pressScale(interactionSource)
-            .clip(RoundedCornerShape(18.dp))
-            .then(
-                if (onLongClick != null) {
-                    Modifier.combinedClickable(
-                        interactionSource = interactionSource,
-                        indication = androidx.compose.material3.ripple(),
-                        onClick = onClick,
-                        onLongClick = onLongClick
-                    )
-                } else {
-                    Modifier.clickable(
-                        interactionSource = interactionSource,
-                        indication = androidx.compose.material3.ripple(),
-                        onClick = onClick
-                    )
-                }
-            )
-            .testTag("doc_row_${document.id}"),
-        color = surfaceColor,
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor)
-    ) {
+    Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = if (isSelectionMode) 14.dp else 4.dp),
+                .background(rowBg)
+                .then(
+                    if (onLongClick != null) {
+                        Modifier.combinedClickable(
+                            interactionSource = interactionSource,
+                            indication = androidx.compose.material3.ripple(),
+                            onClick = onClick,
+                            onLongClick = onLongClick
+                        )
+                    } else {
+                        Modifier.clickable(
+                            interactionSource = interactionSource,
+                            indication = androidx.compose.material3.ripple(),
+                            onClick = onClick
+                        )
+                    }
+                )
+                .heightIn(min = 74.dp)
+                .padding(start = 14.dp, end = if (isSelectionMode) 16.dp else 4.dp, top = 12.dp, bottom = 12.dp)
+                .testTag("doc_row_${document.id}"),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            FileTypeIcon(
-                type = docType,
+            DocumentThumbnail(
+                document = document,
+                width = 40.dp,
+                height = 50.dp,
+                cornerRadius = 7.dp,
                 modifier = iconModifier
             )
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(13.dp))
 
             Column(
                 modifier = Modifier.weight(1f),
@@ -144,62 +167,36 @@ fun DocumentRow(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     val trimmedQuery = highlightQuery.trim()
-                    val annotatedTitle = remember(document.displayName, trimmedQuery, colors.accent) {
-                        if (trimmedQuery.isEmpty()) {
-                            null
-                        } else {
-                            val lowerName = document.displayName.lowercase()
-                            val lowerQ = trimmedQuery.lowercase()
-                            val start = lowerName.indexOf(lowerQ)
-                            if (start < 0) {
-                                null
-                            } else {
-                                buildAnnotatedString {
-                                    append(document.displayName)
-                                    addStyle(
-                                        style = SpanStyle(
-                                            background = colors.accent.copy(alpha = 0.22f),
-                                            color = colors.accent,
-                                            fontWeight = FontWeight.SemiBold
-                                        ),
-                                        start = start,
-                                        end = (start + trimmedQuery.length).coerceAtMost(document.displayName.length)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    if (annotatedTitle != null) {
-                        Text(
-                            text = annotatedTitle,
-                            style = JupitorxTextStyles.FileName,
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.MiddleEllipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                    } else {
-                        Text(
+                    val displayAnnotated = remember(
+                        document.displayName,
+                        trimmedQuery,
+                        colors.amber,
+                        colors.textPrimary
+                    ) {
+                        formatDocumentText(
                             text = document.displayName,
-                            style = JupitorxTextStyles.FileName,
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.MiddleEllipsis,
-                            modifier = Modifier.weight(1f, fill = false)
+                            highlightQuery = trimmedQuery,
+                            highlightBackground = colors.amber.copy(alpha = 0.30f),
+                            highlightTextColor = colors.textPrimary
                         )
                     }
-                    if (document.isSample) {
-                        SampleBadge()
-                    }
+                    Text(
+                        text = displayAnnotated,
+                        style = JupitorxTextStyles.FileName,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.MiddleEllipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
                     if (document.isFavourite) {
                         Icon(
                             imageVector = Icons.Rounded.Star,
                             contentDescription = "Favourite",
-                            tint = Color(0xFFF5A623),
-                            modifier = Modifier.size(14.dp)
+                            tint = colors.amber,
+                            modifier = Modifier.size(13.dp)
                         )
                     }
                 }
@@ -219,14 +216,18 @@ fun DocumentRow(
                         .size(24.dp)
                         .clip(CircleShape)
                         .background(if (isSelected) colors.accent else Color.Transparent)
-                        .border(2.dp, if (isSelected) colors.accent else colors.textSecondary.copy(alpha = 0.5f), CircleShape),
+                        .border(
+                            2.dp,
+                            if (isSelected) colors.accent else colors.textSecondary.copy(alpha = 0.5f),
+                            CircleShape
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     if (isSelected) {
                         Icon(
                             imageVector = Icons.Rounded.Check,
                             contentDescription = "Selected",
-                            tint = Color.White,
+                            tint = colors.onAccent,
                             modifier = Modifier.size(15.dp)
                         )
                     }
@@ -247,6 +248,44 @@ fun DocumentRow(
                 }
             }
         }
+
+        if (showDivider) {
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = colors.divider,
+                modifier = Modifier.padding(start = 67.dp, end = 16.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Standalone card row wrapper for callers rendering individual items outside a [GroupedListCard].
+ */
+@Composable
+fun DocumentRow(
+    document: DocumentEntity,
+    onClick: () -> Unit,
+    onMoreClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    iconModifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    isSelectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    highlightQuery: String = ""
+) {
+    GroupedListCard(modifier = modifier) {
+        DocumentListItem(
+            document = document,
+            onClick = onClick,
+            onMoreClick = onMoreClick,
+            iconModifier = iconModifier,
+            showDivider = false,
+            onLongClick = onLongClick,
+            isSelectionMode = isSelectionMode,
+            isSelected = isSelected,
+            highlightQuery = highlightQuery
+        )
     }
 }
 
@@ -264,15 +303,18 @@ fun DocumentGridCard(
 ) {
     val colors = JupitorxTheme.colors
     val interactionSource = remember { MutableInteractionSource() }
-    val docType = document.documentType
-    val surfaceColor = if (isSelected) colors.accent.copy(alpha = if (colors.isDark) 0.22f else 0.10f) else colors.card
+    val surfaceColor = if (isSelected) colors.softAccent else colors.card
     val borderColor = if (isSelected) colors.accent else colors.cardBorder
+
+    val formattedName = remember(document.displayName) {
+        formatDocumentText(document.displayName)
+    }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .pressScale(interactionSource)
-            .clip(RoundedCornerShape(24.dp))
+            .clip(JupitorxRadius.GridTileShape)
             .then(
                 if (onLongClick != null) {
                     Modifier.combinedClickable(
@@ -291,244 +333,110 @@ fun DocumentGridCard(
             )
             .testTag("doc_grid_${document.id}"),
         color = surfaceColor,
-        shape = RoundedCornerShape(24.dp),
-        border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor)
+        shape = JupitorxRadius.GridTileShape,
+        border = if (isSelected || colors.isDark) BorderStroke(if (isSelected) 1.5.dp else 0.5.dp, borderColor) else null,
+        shadowElevation = if (colors.isDark) JupitorxSpacing.CardElevationDark else JupitorxSpacing.CardElevationLight
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp)
             ) {
-                FileTypeIcon(
-                    type = docType,
-                    width = 48.dp,
-                    height = 56.dp,
-                    modifier = iconModifier
-                )
-                if (isSelectionMode) {
-                    Box(
-                        modifier = Modifier
-                            .padding(top = 6.dp, end = 6.dp)
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(if (isSelected) colors.accent else Color.Transparent)
-                            .border(2.dp, if (isSelected) colors.accent else colors.textSecondary.copy(alpha = 0.5f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (isSelected) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = "Selected",
-                                tint = Color.White,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                    }
-                } else {
-                    IconButton(
-                        onClick = onMoreClick,
-                        modifier = Modifier
-                            .testTag("doc_grid_more_${document.id}")
-                            .semantics { contentDescription = "More options for ${document.displayName}" }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = null,
-                            tint = colors.textSecondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Text(
-                text = document.displayName,
-                style = JupitorxTextStyles.FileName.copy(fontSize = 15.sp),
-                color = colors.textPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.MiddleEllipsis,
-                minLines = 2
-            )
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = formatFileSize(document.sizeBytes),
-                    style = JupitorxTextStyles.FileDetail,
-                    color = colors.textSecondary,
-                    maxLines = 1
-                )
-                if (document.isSample) {
-                    SampleBadge()
-                }
-                Spacer(modifier = Modifier.weight(1f))
-                if (document.isFavourite) {
-                    Icon(
-                        imageVector = Icons.Rounded.Star,
-                        contentDescription = "Favourite",
-                        tint = Color(0xFFF5A623),
-                        modifier = Modifier.size(14.dp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(104.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.background),
+                    contentAlignment = Alignment.Center
+                ) {
+                    DocumentThumbnail(
+                        document = document,
+                        width = 56.dp,
+                        height = 70.dp,
+                        cornerRadius = 9.dp,
+                        labelSize = 11.sp,
+                        modifier = iconModifier
                     )
                 }
-            }
-        }
-    }
-}
 
-@Composable
-fun ContinueReadingCard(
-    document: DocumentEntity,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    iconModifier: Modifier = Modifier
-) {
-    val colors = JupitorxTheme.colors
-    val interactionSource = remember { MutableInteractionSource() }
-    val docType = document.documentType
-    val pageText = remember(document.lastPage, document.totalPages) {
-        if (document.totalPages > 1) {
-            "Page ${document.lastPage} of ${document.totalPages}"
-        } else {
-            "Ready to read"
-        }
-    }
-    val percent = remember(document.progressFraction) { (document.progressFraction * 100).toInt() }
+                Spacer(modifier = Modifier.height(10.dp))
 
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .pressScale(interactionSource)
-            .clip(RoundedCornerShape(24.dp))
-            .clickable(
-                interactionSource = interactionSource,
-                indication = androidx.compose.material3.ripple(),
-                onClick = onClick
-            )
-            .testTag("continue_reading_card"),
-        color = colors.card,
-        shape = RoundedCornerShape(24.dp),
-        border = BorderStroke(1.dp, colors.cardBorder)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(64.dp)
-                    .background(
-                        color = docType.accentColor.copy(alpha = if (colors.isDark) 0.16f else 0.09f),
-                        shape = RoundedCornerShape(16.dp)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                FileTypeIcon(
-                    type = docType,
-                    width = 40.dp,
-                    height = 48.dp,
-                    cornerRadius = 10.dp,
-                    labelSize = 8.5.sp,
-                    modifier = iconModifier
+                Text(
+                    text = formattedName,
+                    style = JupitorxTextStyles.FileName,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis
                 )
-            }
 
-            Spacer(modifier = Modifier.width(14.dp))
+                Spacer(modifier = Modifier.height(2.dp))
 
-            Column(modifier = Modifier.weight(1f)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = document.displayName,
-                        style = JupitorxTextStyles.FileName,
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.MiddleEllipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (document.isSample) {
-                        SampleBadge()
-                    }
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = pageText,
+                        text = formatFileSize(document.sizeBytes),
                         style = JupitorxTextStyles.FileDetail,
-                        color = colors.textSecondary
+                        color = colors.textSecondary,
+                        maxLines = 1
                     )
-                    if (document.totalPages > 1) {
-                        Text(
-                            text = "$percent%",
-                            style = JupitorxTextStyles.FileDetail.copy(fontWeight = FontWeight.Medium),
-                            color = colors.accent
+                    Spacer(modifier = Modifier.weight(1f))
+                    if (document.isFavourite) {
+                        Icon(
+                            imageVector = Icons.Rounded.Star,
+                            contentDescription = "Favourite",
+                            tint = colors.amber,
+                            modifier = Modifier.size(13.dp)
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-                val animatedProgress by animateFloatAsState(
-                    targetValue = document.progressFraction.coerceIn(0.05f, 1f),
-                    animationSpec = JupitorxMotion.gentleSpring(),
-                    label = "continue_progress"
-                )
-                LinearProgressIndicator(
-                    progress = { animatedProgress },
+            }
+
+            if (isSelectionMode) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(CircleShape),
-                    color = docType.accentColor,
-                    trackColor = docType.accentColor.copy(alpha = if (colors.isDark) 0.22f else 0.14f),
-                    strokeCap = StrokeCap.Round,
-                    gapSize = 0.dp,
-                    drawStopIndicator = {}
-                )
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp)
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(if (isSelected) colors.accent else colors.card.copy(alpha = 0.85f))
+                        .border(
+                            2.dp,
+                            if (isSelected) colors.accent else colors.textSecondary.copy(alpha = 0.5f),
+                            CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isSelected) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "Selected",
+                            tint = colors.onAccent,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+            } else {
+                IconButton(
+                    onClick = onMoreClick,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(2.dp)
+                        .testTag("doc_grid_more_${document.id}")
+                        .semantics { contentDescription = "More options for ${document.displayName}" }
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = null,
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
-    }
-}
-
-@Composable
-fun SampleBadge(modifier: Modifier = Modifier) {
-    val colors = JupitorxTheme.colors
-    Box(
-        modifier = modifier
-            .background(
-                color = colors.accent.copy(alpha = if (colors.isDark) 0.20f else 0.10f),
-                shape = RoundedCornerShape(6.dp)
-            )
-            .border(
-                width = 0.5.dp,
-                color = colors.accent.copy(alpha = 0.25f),
-                shape = RoundedCornerShape(6.dp)
-            )
-            .padding(horizontal = 6.dp, vertical = 2.dp)
-    ) {
-        Text(
-            text = "Sample",
-            fontFamily = InterFontFamily,
-            fontWeight = FontWeight.Medium,
-            fontSize = 10.sp,
-            lineHeight = 12.sp,
-            color = colors.accent,
-            maxLines = 1
-        )
     }
 }
 
@@ -539,35 +447,55 @@ fun FriendlyEmptyState(
     buttonLabel: String? = "Open a file",
     onButtonClick: (() -> Unit)? = null,
     isFolderIcon: Boolean = false,
+    isStarIcon: Boolean = false,
+    isSearchIcon: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val colors = JupitorxTheme.colors
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 32.dp),
+            .padding(horizontal = 24.dp, vertical = 40.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(
-            modifier = Modifier
-                .size(64.dp)
-                .background(
-                    color = colors.accent.copy(alpha = if (colors.isDark) 0.16f else 0.10f),
-                    shape = RoundedCornerShape(20.dp)
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = if (isFolderIcon) Icons.Rounded.FolderOpen else Icons.Rounded.Description,
-                contentDescription = null,
-                tint = colors.accent,
-                modifier = Modifier.size(30.dp)
+        // Static banded Jupiter empty-state illustration matching redesign mockup
+        Canvas(modifier = Modifier.size(width = 132.dp, height = 104.dp)) {
+            val sx = size.width / 132f
+            val sy = size.height / 104f
+            val u = minOf(sx, sy)
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+
+            drawCircle(
+                color = colors.softAccent,
+                radius = 30f * u,
+                center = Offset(cx, cy)
+            )
+            val bandColor = colors.amber.copy(alpha = 0.55f)
+            val sw = 5f * u
+            drawLine(bandColor, Offset(cx - 24f * u, cy - 12f * u), Offset(cx + 24f * u, cy - 12f * u), strokeWidth = sw, cap = StrokeCap.Round)
+            drawLine(bandColor, Offset(cx - 29f * u, cy + 3f * u), Offset(cx + 26f * u, cy + 3f * u), strokeWidth = sw, cap = StrokeCap.Round)
+            drawLine(bandColor, Offset(cx - 22f * u, cy + 16f * u), Offset(cx + 18f * u, cy + 16f * u), strokeWidth = sw, cap = StrokeCap.Round)
+
+            rotate(degrees = -12f, pivot = Offset(cx, cy + 2f * u)) {
+                drawOval(
+                    color = colors.accent,
+                    topLeft = Offset(cx - 60f * u, cy + 2f * u - 17f * u),
+                    size = androidx.compose.ui.geometry.Size(120f * u, 34f * u),
+                    style = Stroke(width = 1.5f * u)
+                )
+            }
+            drawCircle(
+                color = colors.accent,
+                radius = 7f * u,
+                center = Offset(cx + 54f * u, cy - 18f * u)
             )
         }
-        Spacer(modifier = Modifier.height(16.dp))
+
+        Spacer(modifier = Modifier.height(18.dp))
         Text(
             text = title,
-            style = JupitorxTextStyles.SectionTitle.copy(fontSize = 18.sp),
+            style = JupitorxTextStyles.SectionTitle.copy(fontSize = 26.sp, lineHeight = 32.sp),
             color = colors.textPrimary,
             textAlign = TextAlign.Center
         )
@@ -579,25 +507,14 @@ fun FriendlyEmptyState(
             textAlign = TextAlign.Center
         )
         if (buttonLabel != null && onButtonClick != null) {
-            Spacer(modifier = Modifier.height(18.dp))
-            Button(
+            Spacer(modifier = Modifier.height(22.dp))
+            JupitorxPrimaryButton(
+                text = buttonLabel,
                 onClick = onButtonClick,
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.accent,
-                    contentColor = Color.White
-                ),
                 modifier = Modifier
-                    .height(48.dp)
+                    .width(196.dp)
                     .testTag("empty_state_open_file_button")
-            ) {
-                Text(
-                    text = buttonLabel,
-                    fontFamily = InterFontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 14.sp
-                )
-            }
+            )
         }
     }
 }

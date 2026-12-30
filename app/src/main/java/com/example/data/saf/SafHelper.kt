@@ -143,22 +143,13 @@ class SafHelper(private val context: Context) {
             .ifBlank { "document" }
         val safeName = ensureExtension(cleaned, mimeType)
 
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest(uri.toString().toByteArray())
-            .take(8)
-            .joinToString("") { "%02x".format(it) }
-        val target = File(dir, "${digest}_$safeName")
-
-        if (target.exists() && target.length() > 0L) {
-            return CopyResult.Success(Uri.fromFile(target), target.length())
-        }
-
         val tmp = runCatching {
-            File.createTempFile("imp_${digest}_", ".tmp", dir)
+            File.createTempFile("imp_", ".tmp", dir)
         }.getOrNull() ?: return CopyResult.Unreadable
 
         return try {
             var total = 0L
+            val digest = MessageDigest.getInstance("SHA-256")
             val input = openStreamWithFallback(uri) ?: run {
                 tmp.delete()
                 return CopyResult.Unreadable
@@ -174,6 +165,7 @@ class SafHelper(private val context: Context) {
                             tmp.delete()
                             return CopyResult.TooLarge
                         }
+                        digest.update(buf, 0, n)
                         output.write(buf, 0, n)
                     }
                 }
@@ -182,6 +174,42 @@ class SafHelper(private val context: Context) {
                 tmp.delete()
                 return CopyResult.Unreadable
             }
+
+            val contentHash = digest.digest()
+                .take(8)
+                .joinToString("") { "%02x".format(it) }
+            val target = File(dir, "${contentHash}_$safeName")
+
+            if (target.exists() && target.length() == total) {
+                tmp.delete()
+                return CopyResult.Success(Uri.fromFile(target), target.length())
+            }
+
+            val existingByHash = dir.listFiles()?.firstOrNull { f ->
+                f.isFile &&
+                    !f.name.endsWith(".tmp") &&
+                    f.name.startsWith("${contentHash}_") &&
+                    f.length() == total
+            }
+            if (existingByHash != null) {
+                tmp.delete()
+                return CopyResult.Success(Uri.fromFile(existingByHash), existingByHash.length())
+            }
+
+            // Also check for identical legacy URI-hashed copies of the exact same size and content.
+            val fullHashHex = contentHash
+            val legacyMatch = dir.listFiles()?.firstOrNull { f ->
+                f.isFile &&
+                    !f.name.endsWith(".tmp") &&
+                    f != tmp &&
+                    f.length() == total &&
+                    sha256Prefix8(f) == fullHashHex
+            }
+            if (legacyMatch != null) {
+                tmp.delete()
+                return CopyResult.Success(Uri.fromFile(legacyMatch), legacyMatch.length())
+            }
+
             if (!tmp.renameTo(target)) {
                 tmp.copyTo(target, overwrite = true)
                 tmp.delete()
@@ -191,6 +219,36 @@ class SafHelper(private val context: Context) {
             tmp.delete()
             CopyResult.Unreadable
         }
+    }
+
+    private fun sha256Prefix8(file: File): String? {
+        return runCatching {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buf = ByteArray(32 * 1024)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    digest.update(buf, 0, n)
+                }
+            }
+            digest.digest().take(8).joinToString("") { "%02x".format(it) }
+        }.getOrNull()
+    }
+
+    private fun sha256Full(file: File): String? {
+        return runCatching {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buf = ByteArray(32 * 1024)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    digest.update(buf, 0, n)
+                }
+            }
+            digest.digest().joinToString("") { "%02x".format(it) }
+        }.getOrNull()
     }
 
     fun copyToPrivateStorage(uri: Uri, displayName: String, maxBytes: Long = 100L * 1024L * 1024L): Uri? {
@@ -229,16 +287,37 @@ class SafHelper(private val context: Context) {
         val tempCacheBytes: Long
     )
 
+    data class DuplicatePrivateCopy(
+        val duplicateUriStrings: List<String>,
+        val duplicateFile: File,
+        val keeperUriString: String
+    )
+
     private fun dirSizeBytes(dir: File): Long {
         if (!dir.exists()) return 0L
         return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }
 
+    private val tempCacheDirNames = listOf(
+        "viewer_docs",
+        "pdf_cache",
+        "pdf_tools_tmp",
+        "pdf_thumb_tmp",
+        "pdf_search_tmp",
+        "doc_cache",
+        "thumbs"
+    )
+
     fun getStorageUsageStats(): StorageUsageStats {
         val importedDir = File(context.filesDir, "imported_docs")
-        val importedFiles = importedDir.listFiles()?.filter { it.isFile }.orEmpty()
-        val cacheBytes = dirSizeBytes(File(context.cacheDir, "viewer_docs")) +
-            dirSizeBytes(File(context.cacheDir, "pdf_cache"))
+        val importedFiles = importedDir.listFiles()
+            ?.filter { it.isFile && !it.name.endsWith(".tmp") }
+            .orEmpty()
+        val leftoverTmpBytes = importedDir.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".tmp") }
+            ?.sumOf { it.length() } ?: 0L
+        val cacheBytes = tempCacheDirNames.sumOf { dirSizeBytes(File(context.cacheDir, it)) } +
+            leftoverTmpBytes
         return StorageUsageStats(
             privateCopiesBytes = importedFiles.sumOf { it.length() },
             privateCopiesCount = importedFiles.size,
@@ -248,12 +327,24 @@ class SafHelper(private val context: Context) {
 
     fun clearTempViewerCache(): Long {
         var freed = 0L
-        listOf(File(context.cacheDir, "viewer_docs"), File(context.cacheDir, "pdf_cache")).forEach { dir ->
-            dir.listFiles()?.forEach { f ->
-                if (f.isFile) {
-                    val len = f.length()
-                    if (f.delete()) freed += len
+        tempCacheDirNames.forEach { name ->
+            val dir = File(context.cacheDir, name)
+            if (dir.exists()) {
+                dir.walkBottomUp().forEach { f ->
+                    if (f != dir && f.isFile) {
+                        val len = f.length()
+                        if (f.delete()) freed += len
+                    } else if (f != dir && f.isDirectory) {
+                        f.delete()
+                    }
                 }
+            }
+        }
+        val staleCutoff = System.currentTimeMillis() - 5L * 60L * 1000L
+        File(context.filesDir, "imported_docs").listFiles()?.forEach { f ->
+            if (f.isFile && f.name.endsWith(".tmp") && f.lastModified() < staleCutoff) {
+                val len = f.length()
+                if (f.delete()) freed += len
             }
         }
         return freed
@@ -262,6 +353,7 @@ class SafHelper(private val context: Context) {
     fun cleanOrphanedPrivateCopies(referencedUriStrings: Set<String>): Int {
         val ownedDir = File(context.filesDir, "imported_docs")
         if (!ownedDir.exists()) return 0
+        val staleCutoff = System.currentTimeMillis() - 5L * 60L * 1000L
         val referencedPaths = referencedUriStrings.mapNotNull { str ->
             val u = Uri.parse(str)
             if (u.scheme.equals("file", ignoreCase = true)) {
@@ -272,11 +364,78 @@ class SafHelper(private val context: Context) {
         }.toSet()
         var removed = 0
         ownedDir.listFiles()?.forEach { f ->
-            if (f.isFile && runCatching { f.canonicalPath }.getOrNull() !in referencedPaths) {
-                if (f.delete()) removed++
+            if (!f.isFile) return@forEach
+            val isStaleTmp = f.name.endsWith(".tmp") && f.lastModified() < staleCutoff
+            val isOrphan = !f.name.endsWith(".tmp") &&
+                runCatching { f.canonicalPath }.getOrNull() !in referencedPaths
+            if ((isStaleTmp || isOrphan) && f.delete()) {
+                removed++
             }
         }
         return removed
+    }
+
+    /**
+     * Groups referenced app-private copies by exact byte length and SHA-256 content hash so
+     * legacy URI-hashed duplicates can be safely merged without losing any document record.
+     */
+    fun findDuplicatePrivateCopies(referencedUriStrings: Set<String>): List<DuplicatePrivateCopy> {
+        val ownedDir = File(context.filesDir, "imported_docs")
+        if (!ownedDir.exists()) return emptyList()
+        val ownedDirCanonical = runCatching { ownedDir.canonicalPath }.getOrNull() ?: return emptyList()
+
+        val urisByCanonicalPath = mutableMapOf<String, MutableList<String>>()
+        for (str in referencedUriStrings) {
+            val u = Uri.parse(str)
+            if (!u.scheme.equals("file", ignoreCase = true)) continue
+            val path = u.path ?: continue
+            val canonical = runCatching { File(path).canonicalPath }.getOrNull() ?: continue
+            if (canonical.startsWith(ownedDirCanonical + File.separator)) {
+                urisByCanonicalPath.getOrPut(canonical) { mutableListOf() }.add(str)
+            }
+        }
+
+        val activeFiles = ownedDir.listFiles()
+            ?.filter { f ->
+                f.isFile &&
+                    !f.name.endsWith(".tmp") &&
+                    (runCatching { f.canonicalPath }.getOrNull() in urisByCanonicalPath)
+            }
+            .orEmpty()
+
+        val duplicates = mutableListOf<DuplicatePrivateCopy>()
+        activeFiles.groupBy { it.length() }.values.forEach { sameSizeGroup ->
+            if (sameSizeGroup.size < 2) return@forEach
+            val byHash = sameSizeGroup.mapNotNull { file ->
+                sha256Full(file)?.let { hash -> hash to file }
+            }.groupBy({ it.first }, { it.second })
+
+            byHash.forEach { (fullHash, identicalFiles) ->
+                if (identicalFiles.size < 2) return@forEach
+                val prefix16 = fullHash.take(16)
+                val keeper = identicalFiles.sortedWith(
+                    compareByDescending<File> { it.name.startsWith("${prefix16}_") }
+                        .thenBy { it.lastModified() }
+                        .thenBy { it.name }
+                ).first()
+                val keeperPath = runCatching { keeper.canonicalPath }.getOrNull() ?: return@forEach
+                val keeperUri = urisByCanonicalPath[keeperPath]?.firstOrNull() ?: Uri.fromFile(keeper).toString()
+
+                identicalFiles.forEach { candidate ->
+                    if (candidate == keeper) return@forEach
+                    val dupPath = runCatching { candidate.canonicalPath }.getOrNull() ?: return@forEach
+                    val dupUris = urisByCanonicalPath[dupPath].orEmpty()
+                    duplicates.add(
+                        DuplicatePrivateCopy(
+                            duplicateUriStrings = dupUris,
+                            duplicateFile = candidate,
+                            keeperUriString = keeperUri
+                        )
+                    )
+                }
+            }
+        }
+        return duplicates
     }
 
     private fun resolveExternalUri(uriString: String): Uri? {
@@ -436,20 +595,12 @@ class SafHelper(private val context: Context) {
             ext in supportedExts
     }
 
-    fun shareDocument(uriString: String, displayName: String, mimeType: String, isSample: Boolean) {
-        val intent = if (isSample) {
-            Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, displayName)
-                putExtra(Intent.EXTRA_TEXT, "$displayName (Sample document in Jupitorx)")
-            }
-        } else {
-            val shareUri = resolveExternalUri(uriString) ?: return
-            Intent(Intent.ACTION_SEND).apply {
-                type = mimeType.ifBlank { guessMimeFromName(displayName) }
-                putExtra(Intent.EXTRA_STREAM, shareUri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
+    fun shareDocument(uriString: String, displayName: String, mimeType: String) {
+        val shareUri = resolveExternalUri(uriString) ?: return
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType.ifBlank { guessMimeFromName(displayName) }
+            putExtra(Intent.EXTRA_STREAM, shareUri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val chooser = Intent.createChooser(intent, "Share $displayName").apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -457,8 +608,7 @@ class SafHelper(private val context: Context) {
         runCatching { context.startActivity(chooser) }
     }
 
-    fun openWithAnotherApp(uriString: String, displayName: String, mimeType: String, isSample: Boolean): Boolean {
-        if (isSample) return false
+    fun openWithAnotherApp(uriString: String, displayName: String, mimeType: String): Boolean {
         val targetUri = resolveExternalUri(uriString) ?: return false
         val resolvedMime = mimeType.takeIf { it.isNotBlank() && it != "application/octet-stream" }
             ?: guessMimeFromName(displayName)
@@ -471,10 +621,16 @@ class SafHelper(private val context: Context) {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        return runCatching {
+        return try {
             context.startActivity(chooser)
             true
-        }.getOrDefault(false)
+        } catch (_: android.content.ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun guessMimeFromName(name: String): String {

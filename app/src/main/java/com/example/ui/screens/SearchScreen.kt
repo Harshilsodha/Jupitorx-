@@ -7,8 +7,6 @@ import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.graphics.graphicsLayer
-import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,8 +25,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -44,13 +43,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -62,11 +64,18 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.DocumentEntity
 import com.example.data.local.SearchHistoryEntity
 import com.example.data.model.DocumentType
-import com.example.ui.components.DocumentRow
+import com.example.ui.components.DocumentListItem
 import com.example.ui.components.FriendlyEmptyState
-import com.example.ui.theme.InterFontFamily
+import com.example.ui.components.GroupedListCard
+import com.example.ui.components.JupitorxCircleIconButton
+import com.example.ui.components.JupitorxFilterPill
+import com.example.ui.components.JupitorxMotion
+import com.example.ui.components.groupedListRowShape
+import com.example.ui.theme.JupitorxSpacing
 import com.example.ui.theme.JupitorxTextStyles
 import com.example.ui.theme.JupitorxTheme
+import com.example.ui.theme.ManropeFontFamily
+import kotlinx.coroutines.CancellationException
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -74,6 +83,7 @@ fun SearchScreen(
     query: String,
     activeFilter: DocumentType?,
     results: List<DocumentEntity>,
+    allDocuments: List<DocumentEntity> = results,
     recentSearches: List<SearchHistoryEntity>,
     onQueryChange: (String) -> Unit,
     onSubmitSearch: () -> Unit,
@@ -91,6 +101,11 @@ fun SearchScreen(
     val focusRequester = remember { FocusRequester() }
     val reducedMotion = com.example.ui.components.LocalReducedMotion.current
     var backProgress by remember { mutableFloatStateOf(0f) }
+    var isInputFocused by remember { mutableStateOf(false) }
+
+    val typeCounts = remember(allDocuments) {
+        DocumentType.entries.associateWith { type -> allDocuments.count { it.documentType == type } }
+    }
 
     PredictiveBackHandler { progressFlow ->
         try {
@@ -120,53 +135,55 @@ fun SearchScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // Search Input Bar
+        // Back circle + pill search field
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = JupitorxSpacing.ScreenMargin, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            IconButton(
+            JupitorxCircleIconButton(
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = "Back",
                 onClick = onBack,
-                modifier = Modifier
-                    .semantics { contentDescription = "Back" }
-                    .testTag("search_back_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = null,
-                    tint = colors.textPrimary
-                )
-            }
+                modifier = Modifier.testTag("search_back_button")
+            )
 
             Surface(
                 modifier = Modifier
                     .weight(1f)
-                    .height(50.dp),
+                    .height(48.dp),
                 shape = CircleShape,
                 color = colors.card,
-                border = BorderStroke(1.dp, colors.cardBorder)
+                border = when {
+                    isInputFocused -> BorderStroke(2.dp, colors.accent)
+                    colors.isDark -> BorderStroke(0.5.dp, colors.cardBorder)
+                    else -> null
+                },
+                shadowElevation = if (colors.isDark) 0.dp else JupitorxSpacing.CardElevationLight
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 16.dp),
+                        .padding(start = 16.dp, end = if (query.isNotEmpty()) 4.dp else 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = null,
                         tint = colors.textSecondary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Box(modifier = Modifier.weight(1f)) {
                         if (query.isEmpty()) {
                             Text(
-                                text = "Search file names…",
-                                style = JupitorxTextStyles.FileName.copy(fontWeight = FontWeight.Normal),
+                                text = "Search file names",
+                                style = JupitorxTextStyles.FileName.copy(
+                                    fontSize = 15.5.sp,
+                                    fontWeight = FontWeight.Normal
+                                ),
                                 color = colors.textSecondary
                             )
                         }
@@ -175,8 +192,9 @@ fun SearchScreen(
                             onValueChange = onQueryChange,
                             singleLine = true,
                             textStyle = TextStyle(
-                                fontFamily = InterFontFamily,
-                                fontSize = 16.sp,
+                                fontFamily = ManropeFontFamily,
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.Medium,
                                 color = colors.textPrimary
                             ),
                             cursorBrush = SolidColor(colors.accent),
@@ -185,6 +203,7 @@ fun SearchScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .focusRequester(focusRequester)
+                                .onFocusChanged { isInputFocused = it.isFocused }
                                 .testTag("search_input")
                         )
                     }
@@ -207,17 +226,19 @@ fun SearchScreen(
             }
         }
 
-        // Type Filter Chips
+        // Filter Chips with live counts
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            contentPadding = PaddingValues(horizontal = JupitorxSpacing.ScreenMargin),
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             item(key = "search_chip_all", contentType = "filter_chip") {
-                TypeFilterChip(
+                JupitorxFilterPill(
                     label = "All",
+                    count = allDocuments.size,
                     selected = activeFilter == null,
                     accentColor = colors.accent,
-                    onClick = { onFilterSelected(null) }
+                    onClick = { onFilterSelected(null) },
+                    testTag = "filter_chip_all"
                 )
             }
             items(
@@ -225,16 +246,18 @@ fun SearchScreen(
                 key = { "search_chip_${it.name}" },
                 contentType = { "filter_chip" }
             ) { type ->
-                TypeFilterChip(
+                JupitorxFilterPill(
                     label = type.displayName,
+                    count = typeCounts[type] ?: 0,
                     selected = activeFilter == type,
                     accentColor = type.accentColor,
-                    onClick = { onFilterSelected(if (activeFilter == type) null else type) }
+                    onClick = { onFilterSelected(if (activeFilter == type) null else type) },
+                    testTag = "filter_chip_${type.displayName.lowercase()}"
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         LazyColumn(
             modifier = Modifier
@@ -248,98 +271,129 @@ fun SearchScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 8.dp),
+                            .padding(start = 26.dp, end = 12.dp, top = 8.dp, bottom = 6.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = "Recent searches",
-                            style = JupitorxTextStyles.SectionTitle.copy(fontSize = 17.sp),
+                            style = JupitorxTextStyles.SubSectionTitle.copy(fontSize = 19.sp),
                             color = colors.textPrimary
                         )
-                        Text(
-                            text = "Clear",
-                            fontFamily = InterFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 13.sp,
-                            color = colors.accent,
+                        Box(
                             modifier = Modifier
+                                .heightIn(min = 48.dp)
                                 .clickable(onClick = onClearSearchHistory)
-                                .padding(horizontal = 8.dp, vertical = 8.dp)
-                        )
-                    }
-                }
-                items(
-                    items = recentSearches,
-                    key = { "history_${it.query}" },
-                    contentType = { "history_row" }
-                ) { entry ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onQueryChange(entry.query) }
-                            .padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.History,
-                            contentDescription = null,
-                            tint = colors.textSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = entry.query,
-                            style = JupitorxTextStyles.FileName.copy(fontSize = 15.sp, fontWeight = FontWeight.Normal),
-                            color = colors.textPrimary,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(
-                            onClick = { onDeleteSearchHistory(entry.query) },
-                            modifier = Modifier.semantics { contentDescription = "Remove ${entry.query}" }
+                                .padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = null,
-                                tint = colors.textSecondary,
-                                modifier = Modifier.size(16.dp)
+                            Text(
+                                text = "Clear",
+                                fontFamily = ManropeFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
+                                color = colors.accent
                             )
                         }
                     }
                 }
-                item(key = "history_spacer") { Spacer(modifier = Modifier.height(12.dp)) }
+                item(key = "recent_searches_card") {
+                    GroupedListCard(
+                        modifier = Modifier.padding(horizontal = JupitorxSpacing.ScreenMargin)
+                    ) {
+                        recentSearches.forEachIndexed { index, entry ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clickable { onQueryChange(entry.query) }
+                                    .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.History,
+                                    contentDescription = null,
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = entry.query,
+                                    style = JupitorxTextStyles.FileName.copy(
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = colors.textPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = { onDeleteSearchHistory(entry.query) },
+                                    modifier = Modifier.semantics { contentDescription = "Remove ${entry.query}" }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = null,
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            if (index < recentSearches.lastIndex) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 46.dp, end = 16.dp)
+                                        .height(1.dp)
+                                        .background(colors.divider)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
+            }
+
+            item(key = "results_count") {
+                Text(
+                    text = "${results.size} result${if (results.size == 1) "" else "s"}",
+                    style = JupitorxTextStyles.FileDetail,
+                    color = colors.textSecondary,
+                    modifier = Modifier.padding(start = 26.dp, end = 26.dp, top = 4.dp, bottom = 10.dp)
+                )
             }
 
             if (results.isEmpty()) {
                 item(key = "search_empty") {
                     FriendlyEmptyState(
                         title = "No matching files",
-                        body = "Try another file name or switch the type filter above.",
+                        body = "Try another file name or switch the filter above.",
                         buttonLabel = null,
-                        onButtonClick = null
+                        onButtonClick = null,
+                        isSearchIcon = true
                     )
                 }
             } else {
-                item(key = "results_count") {
-                    Text(
-                        text = "${results.size} result${if (results.size == 1) "" else "s"}",
-                        style = JupitorxTextStyles.FileDetail,
-                        color = colors.textSecondary,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
-                    )
-                }
-                items(results, key = { "search_doc_${it.id}" }, contentType = { "search_doc" }) { doc ->
-                    Box(
+                itemsIndexed(
+                    items = results,
+                    key = { _, doc -> "search_doc_${doc.id}" },
+                    contentType = { _, _ -> "search_doc" }
+                ) { index, doc ->
+                    val rowShape = groupedListRowShape(index, results.size)
+                    Surface(
+                        shape = rowShape,
+                        color = colors.card,
+                        shadowElevation = if (colors.isDark) JupitorxSpacing.CardElevationDark else JupitorxSpacing.CardElevationLight,
                         modifier = Modifier
-                            .padding(horizontal = 20.dp, vertical = 5.dp)
+                            .padding(horizontal = JupitorxSpacing.ScreenMargin)
                             .animateItem(
-                                fadeInSpec = com.example.ui.components.JupitorxMotion.uiSpring(),
-                                placementSpec = com.example.ui.components.JupitorxMotion.uiSpring(),
-                                fadeOutSpec = com.example.ui.components.JupitorxMotion.uiSpring()
+                                fadeInSpec = JupitorxMotion.uiSpring(),
+                                placementSpec = JupitorxMotion.uiSpring(),
+                                fadeOutSpec = JupitorxMotion.uiSpring()
                             )
                     ) {
-                        DocumentRow(
+                        DocumentListItem(
                             document = doc,
+                            showDivider = index < results.lastIndex,
                             onClick = {
                                 onSubmitSearch()
                                 onDocumentClick(doc)

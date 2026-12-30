@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,7 +16,6 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -30,32 +30,31 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.DocumentType
-import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.JupitorxTheme
+import com.example.ui.theme.ManropeFontFamily
 
 /**
- * Custom 44×52dp folded-corner file icon with 12dp radius and crisp type label.
- * Contains zero third-party brand logos or emblems.
- * Uses drawWithCache so paths, gradients, and strokes are allocated once per size/type/theme.
+ * Crisp 40×50dp folded-corner file badge matching the redesigned Jupitorx document iconography.
+ * Uses drawWithCache so paths and strokes are allocated once per size/type/theme.
  */
 @Composable
 fun FileTypeIcon(
     type: DocumentType,
     modifier: Modifier = Modifier,
-    width: Dp = 44.dp,
-    height: Dp = 52.dp,
-    cornerRadius: Dp = 12.dp,
+    width: Dp = 40.dp,
+    height: Dp = 50.dp,
+    cornerRadius: Dp = 7.dp,
     labelSize: TextUnit = 9.5.sp
 ) {
     val isDark = JupitorxTheme.colors.isDark
     val accent = type.accentColor
-    val paperColor = if (isDark) Color(0xFF1D2542) else Color.White
-    val foldColor = remember(accent, isDark) { accent.copy(alpha = if (isDark) 0.42f else 0.24f) }
+    val paperColor = if (isDark) Color(0xFF1A223D) else Color.White
+    val foldColor = remember(accent, isDark) { accent.copy(alpha = if (isDark) 0.48f else 0.35f) }
     val lineColor = remember(accent, isDark) {
-        if (isDark) Color.White.copy(alpha = 0.22f) else accent.copy(alpha = 0.26f)
+        if (isDark) Color.White.copy(alpha = 0.28f) else accent.copy(alpha = 0.42f)
     }
     val outlineColor = remember(accent, isDark) {
-        accent.copy(alpha = if (isDark) 0.45f else 0.28f)
+        accent.copy(alpha = if (isDark) 0.50f else 0.35f)
     }
 
     Box(
@@ -68,53 +67,56 @@ fun FileTypeIcon(
                 .drawWithCache {
                     val w = size.width
                     val h = size.height
-                    val r = cornerRadius.toPx().coerceAtMost(w * 0.35f)
-                    val fold = w * 0.28f
-                    val foldCorner = 3.dp.toPx()
-                    val bandHeight = h * 0.37f
-                    val bandTopLeft = Offset(0f, h - bandHeight)
-                    val bandSize = Size(w, bandHeight + r)
-                    val bandCorner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
-                    val lineStart = w * 0.20f
-                    val lineStroke = 2.dp.toPx()
-                    val line1Start = Offset(lineStart, h * 0.27f)
-                    val line1End = Offset(w * 0.56f, h * 0.27f)
-                    val line2Start = Offset(lineStart, h * 0.40f)
-                    val line2End = Offset(w * 0.78f, h * 0.40f)
+                    val inset = 1.dp.toPx() * 0.5f
+                    val innerW = w - inset * 2
+                    val innerH = h - inset * 2
+                    val r = cornerRadius.toPx().coerceAtMost(innerW * 0.24f)
+                    val fold = innerW * 0.33f
+                    val foldCorner = 4.dp.toPx().coerceAtMost(fold * 0.4f)
+
+                    val bandInsetX = w * 0.125f
+                    val bandTop = h * 0.56f
+                    val bandHeight = h * 0.30f
+                    val bandCorner = CornerRadius(5.dp.toPx(), 5.dp.toPx())
+
+                    val lineStart = w * 0.225f
+                    val lineStroke = (w * 0.06f).coerceIn(1.5.dp.toPx(), 3.dp.toPx())
+                    val line1Start = Offset(lineStart, h * 0.30f)
+                    val line1End = Offset(w * 0.55f, h * 0.30f)
+                    val line2Start = Offset(lineStart, h * 0.42f)
+                    val line2End = Offset(w * 0.75f, h * 0.42f)
 
                     val docPath = Path().apply {
-                        moveTo(r, 0f)
-                        lineTo(w - fold, 0f)
-                        lineTo(w, fold)
-                        lineTo(w, h - r)
-                        quadraticTo(w, h, w - r, h)
-                        lineTo(r, h)
-                        quadraticTo(0f, h, 0f, h - r)
-                        lineTo(0f, r)
-                        quadraticTo(0f, 0f, r, 0f)
+                        moveTo(inset + r, inset)
+                        lineTo(w - inset - fold, inset)
+                        lineTo(w - inset, inset + fold)
+                        lineTo(w - inset, h - inset - r)
+                        quadraticTo(w - inset, h - inset, w - inset - r, h - inset)
+                        lineTo(inset + r, h - inset)
+                        quadraticTo(inset, h - inset, inset, h - inset - r)
+                        lineTo(inset, inset + r)
+                        quadraticTo(inset, inset, inset + r, inset)
                         close()
                     }
 
                     val foldPath = Path().apply {
-                        moveTo(w - fold, 0f)
-                        lineTo(w - fold, fold - foldCorner)
-                        quadraticTo(w - fold, fold, w - fold + foldCorner, fold)
-                        lineTo(w, fold)
+                        moveTo(w - inset - fold, inset)
+                        lineTo(w - inset - fold, inset + fold - foldCorner)
+                        quadraticTo(
+                            w - inset - fold,
+                            inset + fold,
+                            w - inset - fold + foldCorner,
+                            inset + fold
+                        )
+                        lineTo(w - inset, inset + fold)
                         close()
                     }
 
-                    val washBrush = Brush.verticalGradient(
-                        colors = listOf(
-                            accent.copy(alpha = if (isDark) 0.14f else 0.08f),
-                            accent.copy(alpha = if (isDark) 0.04f else 0.02f)
-                        )
-                    )
                     val outlineStroke = Stroke(width = 1.dp.toPx())
 
                     onDrawBehind {
                         drawPath(path = docPath, color = paperColor)
                         clipPath(docPath) {
-                            drawRect(brush = washBrush)
                             drawLine(
                                 color = lineColor,
                                 start = line1Start,
@@ -131,8 +133,8 @@ fun FileTypeIcon(
                             )
                             drawRoundRect(
                                 color = accent,
-                                topLeft = bandTopLeft,
-                                size = bandSize,
+                                topLeft = Offset(bandInsetX, bandTop),
+                                size = Size(w - bandInsetX * 2, bandHeight),
                                 cornerRadius = bandCorner
                             )
                         }
@@ -145,7 +147,8 @@ fun FileTypeIcon(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(height * 0.37f)
+                .padding(bottom = height * 0.14f)
+                .height(height * 0.30f)
                 .align(Alignment.BottomCenter),
             contentAlignment = Alignment.Center
         ) {
@@ -155,11 +158,11 @@ fun FileTypeIcon(
                 maxLines = 1,
                 textAlign = TextAlign.Center,
                 style = TextStyle(
-                    fontFamily = InterFontFamily,
-                    fontWeight = FontWeight.Bold,
+                    fontFamily = ManropeFontFamily,
+                    fontWeight = FontWeight.ExtraBold,
                     fontSize = labelSize,
                     lineHeight = labelSize,
-                    letterSpacing = 0.5.sp,
+                    letterSpacing = 0.2.sp,
                     platformStyle = PlatformTextStyle(includeFontPadding = false)
                 )
             )

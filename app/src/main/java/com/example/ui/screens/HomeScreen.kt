@@ -1,19 +1,15 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +23,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,76 +32,66 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Notes
-import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Slideshow
-import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Notes
-import androidx.compose.material.icons.rounded.PictureAsPdf
-import androidx.compose.material.icons.rounded.Slideshow
-import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.DocumentEntity
 import com.example.data.model.DocumentType
 import com.example.data.model.SkyPeriod
-import com.example.ui.components.ContinueReadingCard
-import com.example.ui.components.DocumentRow
+import com.example.ui.components.DocumentListItem
 import com.example.ui.components.DocumentRowSkeleton
+import com.example.ui.components.FileTypeIcon
 import com.example.ui.components.FriendlyEmptyState
-import com.example.ui.components.JupiterOrbitCanvas
-import com.example.ui.components.JupitorxMotion
+import com.example.ui.components.JupitorxCircleIconButton
 import com.example.ui.components.LocalReducedMotion
 import com.example.ui.components.Motion
+import com.example.ui.components.StaticJupiterLogo
+import com.example.ui.components.groupedListRowShape
 import com.example.ui.components.pressScale
-import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.JupitorxRadius
+import com.example.ui.theme.JupitorxSpacing
 import com.example.ui.theme.JupitorxTextStyles
 import com.example.ui.theme.JupitorxTheme
+import com.example.ui.theme.ManropeFontFamily
+import com.example.ui.theme.NewsreaderFontFamily
 import com.example.ui.theme.liquidGlass
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun HomeScreen(
     recentDocuments: List<DocumentEntity>,
-    continueReading: DocumentEntity?,
+    allDocuments: List<DocumentEntity>,
     activeFilter: DocumentType?,
     isLoaded: Boolean,
-    skyAnimationEnabled: Boolean,
     shouldAnimateEntrance: Boolean,
     onEntrancePlayed: () -> Unit,
     onFilterSelected: (DocumentType?) -> Unit,
@@ -117,8 +104,7 @@ fun HomeScreen(
     hazeState: HazeState,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
-    modifier: Modifier = Modifier,
-    onContinueClick: ((DocumentEntity) -> Unit)? = null
+    modifier: Modifier = Modifier
 ) {
     val colors = JupitorxTheme.colors
     val reducedMotion = LocalReducedMotion.current
@@ -126,28 +112,24 @@ fun HomeScreen(
     val density = LocalDensity.current
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val heroSkyHeight = statusBarTop + 264.dp
-    val heroSkyHeightPx = with(density) { heroSkyHeight.toPx() }
+    val homeScrollHazeState = rememberHazeState()
 
-    val scrollOffsetPx by remember {
+    val collapseThresholdPx = with(density) { 64.dp.toPx() }
+    val isHeaderCollapsed by remember(collapseThresholdPx) {
         derivedStateOf {
-            if (listState.firstVisibleItemIndex == 0) {
-                listState.firstVisibleItemScrollOffset.toFloat()
-            } else {
-                heroSkyHeightPx
-            }
+            listState.firstVisibleItemIndex > 0 ||
+                listState.firstVisibleItemScrollOffset > collapseThresholdPx
         }
     }
 
-    val collapseFraction by remember {
-        derivedStateOf {
-            (scrollOffsetPx / (heroSkyHeightPx * 0.62f)).coerceIn(0f, 1f)
-        }
-    }
-    val isHeaderCollapsed by remember {
-        derivedStateOf {
-            scrollOffsetPx > heroSkyHeightPx * 0.62f * 0.72f
-        }
+    val categoryCounts = remember(allDocuments) {
+        mapOf<DocumentType?, Int>(
+            null to allDocuments.size,
+            DocumentType.PDF to allDocuments.count { it.documentType == DocumentType.PDF },
+            DocumentType.WORD to allDocuments.count { it.documentType == DocumentType.WORD },
+            DocumentType.EXCEL to allDocuments.count { it.documentType == DocumentType.EXCEL },
+            DocumentType.SLIDES to allDocuments.count { it.documentType == DocumentType.SLIDES }
+        )
     }
 
     LaunchedEffect(Unit) {
@@ -156,321 +138,251 @@ fun HomeScreen(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        // Content layer (no full-screen GPU blur capture pass)
-        Box(
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.background)
+    ) {
+        LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .background(colors.background)
+                .hazeSource(state = homeScrollHazeState)
+                .testTag("home_list"),
+            contentPadding = PaddingValues(bottom = navBarBottom + 124.dp)
         ) {
-            // Fixed Jupiter space backdrop behind scrolling sheet
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(heroSkyHeight + 52.dp)
-            ) {
-                JupiterOrbitCanvas(
-                    animationEnabled = skyAnimationEnabled,
-                    centerYFraction = 0.42f,
-                    scrollOffsetProvider = { scrollOffsetPx },
-                    isOnScreenProvider = { scrollOffsetPx < heroSkyHeightPx }
-                )
-            }
-
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("home_list"),
-                contentPadding = PaddingValues(bottom = navBarBottom + 108.dp)
-            ) {
-                // 1. Jupiter Orbit Header Content (App name, tagline, greeting, settings button)
-                item(key = "jupiter_header") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(heroSkyHeight)
-                            .statusBarsPadding()
-                            .padding(horizontal = 20.dp)
-                            .graphicsLayer {
-                                alpha = 1f - (collapseFraction * 0.9f)
-                                translationY = scrollOffsetPx * 0.25f
-                            },
-                        verticalArrangement = Arrangement.SpaceBetween
+            // 1. Brand header: 42dp static banded Jupiter logo + Jupitorx + greeting + Settings button
+            item(key = "home_header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(
+                            start = JupitorxSpacing.ScreenMargin,
+                            end = JupitorxSpacing.ScreenMargin,
+                            top = 14.dp,
+                            bottom = 18.dp
+                        ),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(11.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = skyPeriod.greeting,
-                                fontFamily = InterFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 14.sp,
-                                color = Color.White.copy(alpha = 0.90f)
-                            )
-
-                            val settingsInteraction = remember { MutableInteractionSource() }
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .pressScale(settingsInteraction, targetScale = 0.94f)
-                                    .clickable(
-                                        interactionSource = settingsInteraction,
-                                        indication = androidx.compose.material3.ripple(
-                                            bounded = false,
-                                            radius = 24.dp,
-                                            color = Color.White
-                                        ),
-                                        onClick = onSettingsClick
-                                    )
-                                    .semantics { contentDescription = "Settings" }
-                                    .testTag("home_settings_button"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .liquidGlass(
-                                            hazeState = null, // avoid glass-on-glass inside sky backdrop; crisp translucent sky glass
-                                            shape = CircleShape,
-                                            onDarkSky = true
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Settings,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        Column(modifier = Modifier.padding(bottom = 26.dp)) {
+                        StaticJupiterLogo(size = 42.dp)
+                        Column {
                             Text(
                                 text = "Jupitorx",
                                 style = JupitorxTextStyles.AppName,
-                                color = Color.White
+                                color = colors.textPrimary,
+                                maxLines = 1
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Every file, crystal clear.",
-                                style = JupitorxTextStyles.Tagline,
-                                color = Color.White.copy(alpha = 0.92f)
+                                text = skyPeriod.greeting,
+                                style = JupitorxTextStyles.FileDetail,
+                                color = colors.textSecondary,
+                                maxLines = 1
                             )
                         }
                     }
-                }
 
-                // 2. Content sheet with 32dp top radius
-                item(key = "content_sheet_top") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                color = colors.background,
-                                shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
-                            )
-                            .padding(top = 24.dp)
-                    ) {
-                        // Sideways-scrolling shortcuts: All, PDF, Word, Excel, Images, Text
-                        FileTypeShortcutStrip(
-                            selectedType = activeFilter,
-                            onSelectType = onFilterSelected
-                        )
-
-                        Spacer(modifier = Modifier.height(24.dp))
-
-                        // 3. Continue reading card
-                        if (continueReading != null && activeFilter == null) {
-                            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                                Text(
-                                    text = "Continue reading",
-                                    style = JupitorxTextStyles.SectionTitle,
-                                    color = colors.textPrimary
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-                                ContinueReadingCard(
-                                    document = continueReading,
-                                    onClick = {
-                                        if (onContinueClick != null) {
-                                            onContinueClick(continueReading)
-                                        } else {
-                                            onDocumentClick(continueReading)
-                                        }
-                                    }
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(28.dp))
-                        }
-
-                        // 4. Recent documents section header with "See all"
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = if (activeFilter == null) {
-                                    "Recent documents"
-                                } else {
-                                    "${activeFilter.displayName} documents"
-                                },
-                                style = JupitorxTextStyles.SectionTitle,
-                                color = colors.textPrimary
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                val openInteraction = remember { MutableInteractionSource() }
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .pressScale(openInteraction)
-                                        .clip(CircleShape)
-                                        .clickable(
-                                            interactionSource = openInteraction,
-                                            indication = androidx.compose.material3.ripple(bounded = true),
-                                            onClick = onOpenFileClick
-                                        )
-                                        .semantics { contentDescription = "Open a file" }
-                                        .testTag("home_open_file_icon"),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = null,
-                                        tint = colors.accent,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                                Text(
-                                    text = "See all",
-                                    fontFamily = InterFontFamily,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 14.sp,
-                                    color = colors.accent,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable(onClick = onSeeAllClick)
-                                        .padding(horizontal = 8.dp, vertical = 10.dp)
-                                        .testTag("home_see_all_button")
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                    }
-                }
-
-                if (!isLoaded) {
-                    items(count = 4, key = { "home_skeleton_$it" }, contentType = { "skeleton" }) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(colors.background)
-                                .padding(horizontal = 20.dp, vertical = 5.dp)
-                        ) {
-                            DocumentRowSkeleton()
-                        }
-                    }
-                } else if (recentDocuments.isEmpty()) {
-                    item(key = "home_empty", contentType = "empty") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(colors.background)
-                        ) {
-                            FriendlyEmptyState(
-                                title = if (activeFilter == null) {
-                                    "Your reading desk is quiet"
-                                } else {
-                                    "No ${activeFilter.displayName} files yet"
-                                },
-                                body = "Open a PDF, Word, Excel, image, or text document to read offline in crystal clarity.",
-                                buttonLabel = "Open a file",
-                                onButtonClick = onOpenFileClick
-                            )
-                        }
-                    }
-                } else {
-                    itemsIndexed(
-                        items = recentDocuments,
-                        key = { _, doc -> "home_doc_${doc.id}" },
-                        contentType = { _, _ -> "doc_row" }
-                    ) { _, doc ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(colors.background)
-                                .padding(horizontal = 20.dp, vertical = 5.dp)
-                        ) {
-                            DocumentRow(
-                                document = doc,
-                                onClick = { onDocumentClick(doc) },
-                                onMoreClick = { onDocumentMoreClick(doc) }
-                            )
-                        }
-                    }
-                }
-
-                // Bottom backdrop continuation for clean scroll area
-                item(key = "bottom_spacer") {
-                    Spacer(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(24.dp)
-                            .background(colors.background)
+                    JupitorxCircleIconButton(
+                        icon = Icons.Outlined.Settings,
+                        contentDescription = "Settings",
+                        onClick = onSettingsClick,
+                        modifier = Modifier.testTag("home_settings_button")
                     )
+                }
+            }
+
+            // 2. Five category tiles with live counts: All, PDF, Word, Excel, Slides
+            item(key = "home_categories") {
+                CategoryTilesRow(
+                    selectedType = activeFilter,
+                    counts = categoryCounts,
+                    onSelectType = onFilterSelected
+                )
+                Spacer(modifier = Modifier.height(22.dp))
+            }
+
+            // 3. Section header: "Recent documents" + (+) button + "See all"
+            item(key = "home_recent_header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 24.dp, end = 20.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (activeFilter == null) {
+                            "Recent documents"
+                        } else {
+                            "${activeFilter.displayName} documents"
+                        },
+                        style = JupitorxTextStyles.SectionTitle,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        IconButton(
+                            onClick = onOpenFileClick,
+                            modifier = Modifier
+                                .semantics { contentDescription = "Open a file" }
+                                .testTag("home_open_file_icon")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = JupitorxSpacing.MinTouchTarget)
+                                .clip(CircleShape)
+                                .clickable(onClick = onSeeAllClick)
+                                .padding(horizontal = 8.dp)
+                                .testTag("home_see_all_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "See all",
+                                fontFamily = ManropeFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
+                                color = colors.accent
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+
+            // 4. Recent documents inside one seamless grouped card with thin inset dividers
+            if (!isLoaded) {
+                items(count = 4, key = { "home_skeleton_$it" }, contentType = { "skeleton" }) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = JupitorxSpacing.ScreenMargin, vertical = 4.dp)
+                    ) {
+                        DocumentRowSkeleton()
+                    }
+                }
+            } else if (recentDocuments.isEmpty()) {
+                item(key = "home_empty", contentType = "empty") {
+                    FriendlyEmptyState(
+                        title = if (activeFilter == null) {
+                            "Your reading desk is quiet"
+                        } else {
+                            "No ${activeFilter.displayName} files yet"
+                        },
+                        body = "Open a PDF, Word, Excel, or Slides document to read offline in crystal clarity.",
+                        buttonLabel = "Open a file",
+                        onButtonClick = onOpenFileClick
+                    )
+                }
+            } else {
+                itemsIndexed(
+                    items = recentDocuments,
+                    key = { _, doc -> "home_doc_${doc.id}" },
+                    contentType = { _, _ -> "doc_row" }
+                ) { index, doc ->
+                    val shape = groupedListRowShape(index, recentDocuments.size)
+                    Surface(
+                        shape = shape,
+                        color = colors.card,
+                        shadowElevation = 0.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = JupitorxSpacing.ScreenMargin)
+                            .clip(shape)
+                    ) {
+                        DocumentListItem(
+                            document = doc,
+                            onClick = { onDocumentClick(doc) },
+                            onMoreClick = { onDocumentMoreClick(doc) },
+                            showDivider = index < recentDocuments.lastIndex
+                        )
+                    }
                 }
             }
         }
 
-        // Collapsing small glass title bar (appears smoothly on scroll without per-pixel recomposition)
+        // Subtle status-bar fade + collapsed liquid-glass floating topbar when scrolling down
         AnimatedVisibility(
             visible = isHeaderCollapsed,
-            enter = fadeIn(animationSpec = Motion.fastSpring(reducedMotion)),
-            exit = fadeOut(animationSpec = Motion.fastSpring(reducedMotion)),
+            enter = fadeIn(Motion.fastSpring(reducedMotion)),
+            exit = fadeOut(Motion.fastSpring(reducedMotion)),
             modifier = Modifier.align(Alignment.TopCenter)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(statusBarTop + 56.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                colors.background.copy(alpha = 0.92f),
+                                colors.background.copy(alpha = 0.72f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+        }
+
+        AnimatedVisibility(
+            visible = isHeaderCollapsed,
+            enter = fadeIn(Motion.fastSpring(reducedMotion)) +
+                slideInVertically(Motion.uiSpring(reducedMotion)) { -it },
+            exit = fadeOut(Motion.fastSpring(reducedMotion)) +
+                slideOutVertically(Motion.fastSpring(reducedMotion)) { -it },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 4.dp)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(56.dp)
                     .liquidGlass(
-                        hazeState = hazeState,
-                        shape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp),
-                        shadowElevation = 0.dp
+                        hazeState = homeScrollHazeState,
+                        shape = CircleShape,
+                        shadowElevation = 4.dp,
+                        tintAlpha = 0.45f,
+                        blurRadius = 6.dp
                     )
-                    .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                    .padding(start = 22.dp, end = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "Jupitorx",
-                    style = JupitorxTextStyles.AppName.copy(fontSize = 22.sp, lineHeight = 28.sp),
+                    fontFamily = NewsreaderFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 23.sp,
                     color = colors.textPrimary
                 )
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onSettingsClick)
-                        .semantics { contentDescription = "Settings" },
-                    contentAlignment = Alignment.Center
+                IconButton(
+                    onClick = onSettingsClick,
+                    modifier = Modifier.semantics { contentDescription = "Settings" }
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Settings,
                         contentDescription = null,
                         tint = colors.textPrimary,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(21.dp)
                     )
                 }
             }
@@ -478,90 +390,107 @@ fun HomeScreen(
     }
 }
 
-private data class ShortcutItem(
-    val type: DocumentType?, // null = All
-    val label: String,
-    val idleIcon: ImageVector,
-    val selectedIcon: ImageVector,
-    val color: Color
+private data class CategoryTileSpec(
+    val type: DocumentType?,
+    val label: String
+)
+
+private val HomeCategorySpecs = listOf(
+    CategoryTileSpec(null, "All"),
+    CategoryTileSpec(DocumentType.PDF, "PDF"),
+    CategoryTileSpec(DocumentType.WORD, "Word"),
+    CategoryTileSpec(DocumentType.EXCEL, "Excel"),
+    CategoryTileSpec(DocumentType.SLIDES, "Slides")
 )
 
 @Composable
-private fun FileTypeShortcutStrip(
+private fun CategoryTilesRow(
     selectedType: DocumentType?,
+    counts: Map<DocumentType?, Int>,
     onSelectType: (DocumentType?) -> Unit
 ) {
     val colors = JupitorxTheme.colors
-    val shortcuts = remember(colors.accent) {
-        listOf(
-            ShortcutItem(null, "All", Icons.Outlined.GridView, Icons.Rounded.GridView, colors.accent),
-            ShortcutItem(DocumentType.PDF, "PDF", Icons.Outlined.PictureAsPdf, Icons.Rounded.PictureAsPdf, DocumentType.PDF.accentColor),
-            ShortcutItem(DocumentType.WORD, "Word", Icons.Outlined.Description, Icons.Rounded.Description, DocumentType.WORD.accentColor),
-            ShortcutItem(DocumentType.EXCEL, "Excel", Icons.Outlined.TableChart, Icons.Rounded.TableChart, DocumentType.EXCEL.accentColor),
-            ShortcutItem(DocumentType.SLIDES, "Slides", Icons.Outlined.Slideshow, Icons.Rounded.Slideshow, DocumentType.SLIDES.accentColor),
-            ShortcutItem(DocumentType.IMAGE, "Images", Icons.Outlined.Image, Icons.Rounded.Image, DocumentType.IMAGE.accentColor),
-            ShortcutItem(DocumentType.TEXT, "Text", Icons.Outlined.Notes, Icons.Rounded.Notes, DocumentType.TEXT.accentColor)
-        )
-    }
-
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = JupitorxSpacing.ScreenMargin),
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        itemsIndexed(shortcuts, key = { _, item -> item.label }) { _, item ->
-            val isSelected = selectedType == item.type
+        HomeCategorySpecs.forEach { spec ->
+            val isSelected = selectedType == spec.type
+            val count = counts[spec.type] ?: 0
             val interactionSource = remember { MutableInteractionSource() }
-            val containerColor by androidx.compose.animation.animateColorAsState(
-                targetValue = if (isSelected) item.color else colors.card,
-                animationSpec = JupitorxMotion.uiSpring(),
-                label = "shortcut_bg_${item.label}"
-            )
-            val iconTint by androidx.compose.animation.animateColorAsState(
-                targetValue = if (isSelected) Color.White else item.color,
-                animationSpec = JupitorxMotion.uiSpring(),
-                label = "shortcut_tint_${item.label}"
-            )
-            val borderColor by androidx.compose.animation.animateColorAsState(
-                targetValue = if (isSelected) item.color else colors.cardBorder,
-                animationSpec = JupitorxMotion.uiSpring(),
-                label = "shortcut_border_${item.label}"
-            )
 
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
+            Surface(
+                shape = JupitorxRadius.TileShape,
+                color = if (isSelected && spec.type != null) colors.softAccent else colors.card,
+                border = when {
+                    isSelected && spec.type != null -> BorderStroke(1.5.dp, colors.accent)
+                    colors.isDark -> BorderStroke(0.5.dp, colors.cardBorder)
+                    else -> null
+                },
+                shadowElevation = if (colors.isDark) JupitorxSpacing.CardElevationDark else JupitorxSpacing.CardElevationLight,
                 modifier = Modifier
+                    .weight(1f)
                     .pressScale(interactionSource)
+                    .clip(JupitorxRadius.TileShape)
                     .clickable(
                         interactionSource = interactionSource,
-                        indication = null,
-                        onClick = { onSelectType(item.type) }
+                        indication = androidx.compose.material3.ripple(),
+                        onClick = {
+                            if (spec.type == null) {
+                                onSelectType(null)
+                            } else {
+                                onSelectType(if (isSelected) null else spec.type)
+                            }
+                        }
                     )
-                    .testTag("shortcut_${item.label.lowercase()}")
+                    .testTag("shortcut_${spec.label.lowercase()}")
             ) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = containerColor,
-                    border = BorderStroke(1.dp, borderColor),
-                    modifier = Modifier.size(56.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 11.dp, bottom = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (isSelected) item.selectedIcon else item.idleIcon,
-                            contentDescription = item.label,
-                            tint = iconTint,
-                            modifier = Modifier.size(26.dp)
+                    if (spec.type == null) {
+                        Box(
+                            modifier = Modifier.height(28.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isSelected) Icons.Rounded.GridView else Icons.Outlined.GridView,
+                                contentDescription = null,
+                                tint = if (isSelected) colors.accent else colors.textPrimary,
+                                modifier = Modifier.size(23.dp)
+                            )
+                        }
+                    } else {
+                        FileTypeIcon(
+                            type = spec.type,
+                            width = 22.dp,
+                            height = 28.dp,
+                            cornerRadius = 5.dp,
+                            labelSize = 6.5.sp
                         )
                     }
+                    Text(
+                        text = spec.label,
+                        style = JupitorxTextStyles.ShortcutLabel,
+                        color = if (isSelected && spec.type != null) colors.accent else colors.textPrimary,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "$count",
+                        fontFamily = ManropeFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 11.sp,
+                        lineHeight = 12.sp,
+                        color = colors.textSecondary,
+                        maxLines = 1
+                    )
                 }
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = item.label,
-                    style = JupitorxTextStyles.ShortcutLabel.copy(
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
-                    ),
-                    color = if (isSelected) colors.textPrimary else colors.textSecondary,
-                    maxLines = 1
-                )
             }
         }
     }

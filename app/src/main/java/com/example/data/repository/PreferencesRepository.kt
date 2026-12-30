@@ -6,6 +6,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -16,7 +17,9 @@ import com.example.data.model.SortOption
 import com.example.data.model.ThemeMode
 import com.example.data.model.ViewMode
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 
 private val Context.jupitorxDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "jupitorx_preferences"
@@ -30,11 +33,11 @@ data class UserPreferences(
     val sortOption: SortOption = SortOption.DATE,
     val sortDirection: SortDirection = SortDirection.DESC,
     val viewMode: ViewMode = ViewMode.LIST,
-    val hasSeededSamples: Boolean = false,
     val readerPaperMode: ReaderPaperMode = ReaderPaperMode.MATCH_APP,
     val readerFontScale: Float = 1.0f,
     val readerLineSpacing: Float = 1.6f,
-    val keepScreenOn: Boolean = false
+    val keepScreenOn: Boolean = false,
+    val hasCompletedOnboarding: Boolean = false
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -45,14 +48,18 @@ class PreferencesRepository(private val context: Context) {
         val SORT_OPTION = stringPreferencesKey("sort_option")
         val SORT_DIRECTION = stringPreferencesKey("sort_direction")
         val VIEW_MODE = stringPreferencesKey("view_mode")
-        val HAS_SEEDED_SAMPLES = booleanPreferencesKey("has_seeded_samples")
         val READER_PAPER_MODE = stringPreferencesKey("reader_paper_mode")
         val READER_FONT_SCALE = floatPreferencesKey("reader_font_scale")
         val READER_LINE_SPACING = floatPreferencesKey("reader_line_spacing")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+        val ONBOARDING_COMPLETED = booleanPreferencesKey("has_completed_onboarding")
     }
 
-    val preferencesFlow: Flow<UserPreferences> = context.jupitorxDataStore.data.map { prefs ->
+    val preferencesFlow: Flow<UserPreferences> = context.jupitorxDataStore.data
+        .catch { err ->
+            if (err is IOException) emit(emptyPreferences()) else throw err
+        }
+        .map { prefs ->
         UserPreferences(
             themeMode = prefs[Keys.THEME_MODE]?.let {
                 runCatching { ThemeMode.valueOf(it) }.getOrNull()
@@ -70,13 +77,13 @@ class PreferencesRepository(private val context: Context) {
             viewMode = prefs[Keys.VIEW_MODE]?.let {
                 runCatching { ViewMode.valueOf(it) }.getOrNull()
             } ?: ViewMode.LIST,
-            hasSeededSamples = prefs[Keys.HAS_SEEDED_SAMPLES] ?: false,
             readerPaperMode = prefs[Keys.READER_PAPER_MODE]?.let {
                 runCatching { ReaderPaperMode.valueOf(it) }.getOrNull()
             } ?: ReaderPaperMode.MATCH_APP,
             readerFontScale = (prefs[Keys.READER_FONT_SCALE] ?: 1.0f).coerceIn(0.8f, 1.45f),
             readerLineSpacing = (prefs[Keys.READER_LINE_SPACING] ?: 1.6f).coerceIn(1.25f, 2.0f),
-            keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: false
+            keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: false,
+            hasCompletedOnboarding = prefs[Keys.ONBOARDING_COMPLETED] ?: false
         )
     }
 
@@ -104,10 +111,6 @@ class PreferencesRepository(private val context: Context) {
         context.jupitorxDataStore.edit { it[Keys.VIEW_MODE] = mode.name }
     }
 
-    suspend fun setHasSeededSamples(seeded: Boolean) {
-        context.jupitorxDataStore.edit { it[Keys.HAS_SEEDED_SAMPLES] = seeded }
-    }
-
     suspend fun setReaderPaperMode(mode: ReaderPaperMode) {
         context.jupitorxDataStore.edit { it[Keys.READER_PAPER_MODE] = mode.name }
     }
@@ -122,5 +125,9 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setKeepScreenOn(enabled: Boolean) {
         context.jupitorxDataStore.edit { it[Keys.KEEP_SCREEN_ON] = enabled }
+    }
+
+    suspend fun setOnboardingCompleted(completed: Boolean) {
+        context.jupitorxDataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
     }
 }

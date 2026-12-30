@@ -75,7 +75,7 @@ object DocumentPrintHelper {
     }
 
     fun printTextContent(context: Context, title: String, pages: List<String>): Boolean {
-        val webView = runCatching { android.webkit.WebView(context) }.getOrNull() ?: return false
+        val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return false
         val escaped = buildString {
             append("<html><body style='font-family:serif;padding:24px;line-height:1.6;'>")
             append("<h2>").append(android.text.TextUtils.htmlEncode(title)).append("</h2>")
@@ -87,16 +87,81 @@ object DocumentPrintHelper {
             }
             append("</body></html>")
         }
-        val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return false
-        return runCatching {
-            webView.webViewClient = object : android.webkit.WebViewClient() {
-                override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
-                    val adapter = webView.createPrintDocumentAdapter(title)
-                    printManager.print(title, adapter, null)
+        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        val launchPrint = {
+            runCatching {
+                val webView = android.webkit.WebView(context)
+                webView.settings.apply {
+                    javaScriptEnabled = false
+                    allowFileAccess = false
+                    allowContentAccess = false
+                    domStorageEnabled = false
+                    databaseEnabled = false
+                    blockNetworkLoads = true
+                    mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 }
+                webView.webViewClient = object : android.webkit.WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: android.webkit.WebView?,
+                        request: android.webkit.WebResourceRequest?
+                    ): Boolean = true
+
+                    override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
+                        val baseAdapter = webView.createPrintDocumentAdapter(title)
+                        val cleanupAdapter = object : PrintDocumentAdapter() {
+                            override fun onStart() {
+                                baseAdapter.onStart()
+                            }
+
+                            override fun onLayout(
+                                oldAttributes: PrintAttributes?,
+                                newAttributes: PrintAttributes,
+                                cancellationSignal: CancellationSignal?,
+                                callback: LayoutResultCallback,
+                                extras: Bundle?
+                            ) {
+                                baseAdapter.onLayout(oldAttributes, newAttributes, cancellationSignal, callback, extras)
+                            }
+
+                            override fun onWrite(
+                                pagesRange: Array<out PageRange>?,
+                                destination: ParcelFileDescriptor,
+                                cancellationSignal: CancellationSignal?,
+                                callback: WriteResultCallback
+                            ) {
+                                baseAdapter.onWrite(pagesRange, destination, cancellationSignal, callback)
+                            }
+
+                            override fun onFinish() {
+                                try {
+                                    baseAdapter.onFinish()
+                                } finally {
+                                    mainHandler.post {
+                                        runCatching {
+                                            webView.stopLoading()
+                                            webView.destroy()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        runCatching {
+                            printManager.print(title, cleanupAdapter, null)
+                        }.onFailure {
+                            runCatching {
+                                webView.stopLoading()
+                                webView.destroy()
+                            }
+                        }
+                    }
+                }
+                webView.loadDataWithBaseURL(null, escaped, "text/html", "UTF-8", null)
             }
-            webView.loadDataWithBaseURL(null, escaped, "text/html", "UTF-8", null)
-            true
-        }.getOrDefault(false)
+        }
+        return if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            launchPrint().isSuccess
+        } else {
+            mainHandler.post { launchPrint() }
+        }
     }
 }

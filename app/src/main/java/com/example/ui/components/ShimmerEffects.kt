@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.JupitorxRadius
 import com.example.ui.theme.JupitorxTheme
 
 /**
@@ -46,6 +47,16 @@ fun Modifier.shimmerLoading(
     shape: Shape = RoundedCornerShape(16.dp)
 ): Modifier {
     val colors = JupitorxTheme.colors
+    val reducedMotion = LocalReducedMotion.current
+    val base = if (colors.isDark) Color(0xFF1A2240) else Color(0xFFE7EEF9)
+    val highlight = if (colors.isDark) Color(0xFF28345E) else Color(0xFFF6F9FF)
+
+    if (reducedMotion) {
+        return this
+            .clip(shape)
+            .background(base)
+    }
+
     val transition = rememberInfiniteTransition(label = "shimmer_transition")
     val translateAnim = transition.animateFloat(
         initialValue = -420f,
@@ -56,9 +67,6 @@ fun Modifier.shimmerLoading(
         ),
         label = "shimmer_offset"
     )
-
-    val base = if (colors.isDark) Color(0xFF1A2240) else Color(0xFFE7EEF9)
-    val highlight = if (colors.isDark) Color(0xFF28345E) else Color(0xFFF6F9FF)
 
     return this
         .clip(shape)
@@ -99,9 +107,9 @@ fun PdfPageShimmerPlaceholder(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(aspectRatio)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (colors.isDark) Color(0xFF141B35) else Color.White)
-            .border(1.dp, colors.cardBorder, RoundedCornerShape(12.dp))
+            .clip(JupitorxRadius.PdfPageShape)
+            .background(colors.card)
+            .border(1.dp, colors.cardBorder, JupitorxRadius.PdfPageShape)
             .padding(24.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -146,9 +154,9 @@ fun DocumentRowSkeleton(modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxWidth()
             .height(72.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .clip(JupitorxRadius.CardShape)
             .background(colors.card)
-            .border(1.dp, colors.cardBorder, RoundedCornerShape(18.dp))
+            .border(1.dp, colors.cardBorder, JupitorxRadius.CardShape)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

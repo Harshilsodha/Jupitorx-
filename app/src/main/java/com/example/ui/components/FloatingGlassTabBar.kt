@@ -1,14 +1,11 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -29,10 +26,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Search
@@ -47,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
@@ -63,10 +61,7 @@ import com.example.ui.theme.liquidGlass
 import dev.chrisbanes.haze.HazeState
 
 /**
- * High-FPS 64dp floating frosted capsule tab bar + morphing Search button.
- *
- * All motion values (pill glide, tab icon bounce, scroll-shrink scale/translate,
- * and Search lens pulse) run strictly in the layout/draw phases and respect [LocalReducedMotion].
+ * 66dp floating clear liquid-glass capsule dock (Home, Files, Tools) + detached round Search button.
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -75,28 +70,13 @@ fun FloatingGlassTabBar(
     onTabSelected: (MainTab) -> Unit,
     onSearchClick: () -> Unit,
     hazeState: HazeState?,
-    isCompact: Boolean,
+    isCompact: Boolean = false,
     modifier: Modifier = Modifier,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     val colors = JupitorxTheme.colors
     val reducedMotion = LocalReducedMotion.current
-    val barHeight by animateDpAsState(
-        targetValue = if (isCompact) 54.dp else 64.dp,
-        animationSpec = Motion.uiSpring(reducedMotion),
-        label = "tab_bar_height"
-    )
-    val barScaleState = animateFloatAsState(
-        targetValue = if (isCompact) 0.94f else 1f,
-        animationSpec = Motion.uiSpring(reducedMotion),
-        label = "tab_bar_scale"
-    )
-    val barTranslationYState = animateFloatAsState(
-        targetValue = if (isCompact) 8f else 0f,
-        animationSpec = Motion.uiSpring(reducedMotion),
-        label = "tab_bar_ty"
-    )
 
     var previousIndex by remember { mutableIntStateOf(selectedTab.ordinal) }
     val movingRight = selectedTab.ordinal >= previousIndex
@@ -111,27 +91,23 @@ fun FloatingGlassTabBar(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 20.dp, vertical = 12.dp)
-            .graphicsLayer {
-                val s = barScaleState.value
-                scaleX = s
-                scaleY = s
-                translationY = barTranslationYState.value
-            },
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Capsule tab bar
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
-                .height(barHeight)
+                .height(66.dp)
                 .liquidGlass(
                     hazeState = hazeState,
                     shape = CircleShape,
-                    shadowElevation = 0.dp
+                    shadowElevation = 6.dp,
+                    tintAlpha = 0.42f,
+                    blurRadius = 6.dp
                 )
-                .padding(4.dp)
+                .padding(5.dp)
                 .testTag("floating_tab_bar")
         ) {
             val tabCount = MainTab.entries.size
@@ -152,9 +128,9 @@ fun FloatingGlassTabBar(
                 label = "pill_right"
             )
 
-            // Active blue pill sliding smoothly between tabs in layout/draw phases
+            // Active pill sliding smoothly between tabs
             val pillBgColor = remember(colors.isDark, colors.accent) {
-                if (colors.isDark) colors.accent.copy(alpha = 0.24f) else colors.accent.copy(alpha = 0.15f)
+                if (colors.isDark) colors.accent.copy(alpha = 0.22f) else Color(0xFF4B64E6).copy(alpha = 0.15f)
             }
             Box(
                 modifier = Modifier
@@ -176,7 +152,7 @@ fun FloatingGlassTabBar(
                             val slotPx = slotWidth.toPx().coerceAtLeast(1f)
                             val widthPx = (pillRightState.value.toPx() - pillLeftState.value.toPx()).coerceAtLeast(slotPx)
                             val stretch = ((widthPx - slotPx) / slotPx).coerceIn(0f, 1f)
-                            scaleY = 1f - (stretch * 0.12f)
+                            scaleY = 1f - (stretch * 0.10f)
                         }
                     }
                     .clip(CircleShape)
@@ -190,15 +166,15 @@ fun FloatingGlassTabBar(
                     val icon = when (tab) {
                         MainTab.HOME -> if (isSelected) Icons.Rounded.Home else Icons.Outlined.Home
                         MainTab.FILES -> if (isSelected) Icons.Rounded.Folder else Icons.Outlined.Folder
-                        MainTab.FAVOURITES -> if (isSelected) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder
+                        MainTab.TOOLS -> if (isSelected) Icons.Rounded.Build else Icons.Outlined.Build
                     }
                     val tint by animateColorAsState(
-                        targetValue = if (isSelected) colors.accent else colors.textSecondary,
+                        targetValue = if (isSelected) colors.accent else colors.textPrimary,
                         animationSpec = Motion.fastSpring(reducedMotion),
                         label = "tab_tint_${tab.route}"
                     )
                     val iconScaleState = animateFloatAsState(
-                        targetValue = if (isSelected && !reducedMotion) 1.08f else 1f,
+                        targetValue = if (isSelected && !reducedMotion) 1.06f else 1f,
                         animationSpec = Motion.bouncySpring(reducedMotion),
                         label = "tab_icon_scale_${tab.route}"
                     )
@@ -225,49 +201,43 @@ fun FloatingGlassTabBar(
                             contentDescription = tab.label,
                             tint = tint,
                             modifier = Modifier
-                                .size(22.dp)
+                                .size(21.dp)
                                 .graphicsLayer {
                                     val s = iconScaleState.value
                                     scaleX = s
                                     scaleY = s
                                 }
                         )
-                        AnimatedVisibility(
-                            visible = !isCompact,
-                            enter = fadeIn(Motion.fastSpring(reducedMotion)),
-                            exit = fadeOut(Motion.fastSpring(reducedMotion))
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = tab.label,
-                                    style = JupitorxTextStyles.TabLabel,
-                                    color = tint,
-                                    maxLines = 1
-                                )
-                            }
-                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = tab.label,
+                            style = JupitorxTextStyles.TabLabel,
+                            color = tint,
+                            maxLines = 1
+                        )
                     }
                 }
             }
         }
 
-        // Round frosted Search button that morphs into the Search field via sharedBounds
+        // Detached round frosted Search button
         val searchInteraction = remember { MutableInteractionSource() }
         val searchPressed by searchInteraction.collectIsPressedAsState()
         val lensScaleState = animateFloatAsState(
-            targetValue = if (searchPressed && !reducedMotion) 1.14f else 1f,
+            targetValue = if (searchPressed && !reducedMotion) 1.12f else 1f,
             animationSpec = Motion.bouncySpring(reducedMotion),
             label = "search_lens_scale"
         )
         Box(
             modifier = Modifier
-                .size(barHeight)
+                .size(66.dp)
                 .pressScale(searchInteraction, targetScale = 0.94f)
                 .liquidGlass(
                     hazeState = hazeState,
                     shape = CircleShape,
-                    shadowElevation = 0.dp
+                    shadowElevation = 6.dp,
+                    tintAlpha = 0.42f,
+                    blurRadius = 6.dp
                 )
                 .clickable(
                     interactionSource = searchInteraction,
@@ -283,7 +253,7 @@ fun FloatingGlassTabBar(
                 contentDescription = null,
                 tint = colors.textPrimary,
                 modifier = Modifier
-                    .size(24.dp)
+                    .size(23.dp)
                     .graphicsLayer {
                         val s = lensScaleState.value
                         scaleX = s

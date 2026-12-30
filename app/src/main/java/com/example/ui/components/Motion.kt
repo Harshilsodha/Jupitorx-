@@ -1,12 +1,7 @@
 package com.example.ui.components
 
 import android.provider.Settings
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -20,6 +15,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.ui.theme.JupitorxMotionTokens
 
 /**
  * CompositionLocal reflecting the Android system "Remove animations" setting
@@ -28,65 +24,42 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 val LocalReducedMotion = staticCompositionLocalOf { false }
 
 /**
- * Shared motion tokens for Jupitorx:
- * - Page navigation: 250ms cubic-bezier(0.22, 1, 0.36, 1) bidirectional horizontal slide.
- * - Micro-interactions: dampingRatio = 0.85, stiffness = 400 (crisp, zero mushy overshoot).
+ * Compatibility facade delegating to [JupitorxMotionTokens] in Theme.kt.
  */
 object Motion {
-    const val DEFAULT_DAMPING = 0.85f
-    const val DEFAULT_STIFFNESS = 400f
-    const val PRESS_SCALE = 0.96f
-    const val LAUNCH_REVEAL_MS = 480
-    const val NAV_DURATION_MS = 250
-    val NavEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+    const val DEFAULT_DAMPING = JupitorxMotionTokens.DEFAULT_DAMPING
+    const val DEFAULT_STIFFNESS = JupitorxMotionTokens.DEFAULT_STIFFNESS
+    const val PRESS_SCALE = JupitorxMotionTokens.PRESS_SCALE
+    const val LAUNCH_REVEAL_MS = JupitorxMotionTokens.LAUNCH_REVEAL_MS
+    const val NAV_DURATION_MS = JupitorxMotionTokens.NAV_DURATION_MS
+    val NavEasing = JupitorxMotionTokens.NavEasing
 
     fun navOffsetTween(reducedMotion: Boolean = false): FiniteAnimationSpec<IntOffset> =
-        if (reducedMotion) snap() else tween(
-            durationMillis = NAV_DURATION_MS,
-            easing = NavEasing
-        )
+        JupitorxMotionTokens.navOffsetTween(reducedMotion)
 
     fun navFloatTween(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
-        if (reducedMotion) snap() else tween(
-            durationMillis = NAV_DURATION_MS,
-            easing = NavEasing
-        )
+        JupitorxMotionTokens.navFloatTween(reducedMotion)
 
     fun <T> uiSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
-        if (reducedMotion) snap() else spring(
-            dampingRatio = DEFAULT_DAMPING,
-            stiffness = DEFAULT_STIFFNESS
-        )
+        JupitorxMotionTokens.uiSpring(reducedMotion)
 
     fun <T> fastSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
-        if (reducedMotion) snap() else spring(
-            dampingRatio = 0.88f,
-            stiffness = 540f
-        )
+        JupitorxMotionTokens.fastSpring(reducedMotion)
 
     fun <T> bouncySpring(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
-        if (reducedMotion) snap() else spring(
-            dampingRatio = 0.56f,
-            stiffness = 460f
-        )
+        JupitorxMotionTokens.bouncySpring(reducedMotion)
 
     fun <T> gentleSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
-        if (reducedMotion) snap() else spring(
-            dampingRatio = 0.88f,
-            stiffness = Spring.StiffnessLow
-        )
+        JupitorxMotionTokens.gentleSpring(reducedMotion)
+
+    fun <T> sheetSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+        JupitorxMotionTokens.sheetSpring(reducedMotion)
 
     fun pillLeadingSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<Dp> =
-        if (reducedMotion) snap() else spring(
-            dampingRatio = 0.82f,
-            stiffness = 500f
-        )
+        JupitorxMotionTokens.pillLeadingSpring(reducedMotion)
 
     fun pillTrailingSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<Dp> =
-        if (reducedMotion) snap() else spring(
-            dampingRatio = DEFAULT_DAMPING,
-            stiffness = 300f
-        )
+        JupitorxMotionTokens.pillTrailingSpring(reducedMotion)
 }
 
 /**

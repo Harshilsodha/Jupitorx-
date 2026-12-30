@@ -41,3 +41,13 @@
 -dontwarn org.w3c.**
 -dontwarn org.xml.**
 
+# PdfBox-Android (offline PDF editing)
+-keep class com.tom_roush.pdfbox.** { *; }
+-keep class com.tom_roush.fontbox.** { *; }
+-keep class com.tom_roush.harmony.** { *; }
+-keep class org.bouncycastle.** { *; }
+-dontwarn com.tom_roush.**
+-dontwarn org.bouncycastle.**
+-dontwarn javax.imageio.**
+-dontwarn java.awt.**
+

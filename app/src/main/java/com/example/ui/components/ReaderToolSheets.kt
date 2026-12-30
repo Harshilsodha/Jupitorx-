@@ -60,6 +60,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -72,9 +74,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.BookmarkEntity
 import com.example.data.model.ReaderPaperMode
-import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.JupitorxRadius
+import com.example.ui.theme.JupitorxSpacing
 import com.example.ui.theme.JupitorxTextStyles
 import com.example.ui.theme.JupitorxTheme
+import com.example.ui.theme.ManropeFontFamily
+import com.example.ui.theme.SubtleScrim
 import com.example.ui.theme.liquidGlass
 import dev.chrisbanes.haze.HazeState
 import kotlin.math.roundToInt
@@ -100,7 +105,7 @@ fun ReaderFindBar(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .liquidGlass(hazeState = hazeState, shape = RoundedCornerShape(22.dp), shadowElevation = 8.dp)
+            .liquidGlass(hazeState = hazeState, shape = JupitorxRadius.CardShape, shadowElevation = 8.dp)
             .padding(horizontal = 10.dp, vertical = 6.dp)
             .testTag("reader_find_bar")
     ) {
@@ -128,7 +133,7 @@ fun ReaderFindBar(
                     onValueChange = onQueryChange,
                     singleLine = true,
                     textStyle = TextStyle(
-                        fontFamily = InterFontFamily,
+                        fontFamily = ManropeFontFamily,
                         fontSize = 14.sp,
                         color = colors.textPrimary
                     ),
@@ -143,9 +148,9 @@ fun ReaderFindBar(
             if (query.isNotEmpty() && statusNote == null) {
                 Text(
                     text = if (totalMatches > 0) "$activeMatch/$totalMatches" else "0",
-                    fontFamily = InterFontFamily,
+                    fontFamily = ManropeFontFamily,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     color = if (totalMatches > 0) colors.accent else colors.textSecondary,
                     modifier = Modifier.padding(horizontal = 6.dp)
                 )
@@ -188,7 +193,7 @@ fun ReaderFindBar(
         if (!statusNote.isNullOrBlank()) {
             Text(
                 text = statusNote,
-                fontFamily = InterFontFamily,
+                fontFamily = ManropeFontFamily,
                 fontSize = 11.sp,
                 color = colors.textSecondary,
                 modifier = Modifier.padding(start = 26.dp, bottom = 4.dp)
@@ -209,7 +214,8 @@ fun JumpToPageSheet(
     onJumpToPage: (Int) -> Unit,
     onAddBookmarkClick: () -> Unit,
     onDeleteBookmark: (Long) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    hazeState: HazeState? = null
 ) {
     val colors = JupitorxTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -220,18 +226,38 @@ fun JumpToPageSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = if (colors.isDark) Color(0xFF141B35) else Color.White,
-        contentColor = colors.textPrimary
+        shape = JupitorxRadius.SheetTopShape,
+        containerColor = Color.Transparent,
+        contentColor = colors.textPrimary,
+        dragHandle = null,
+        scrimColor = SubtleScrim
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 8.dp, vertical = 8.dp)
+                .liquidGlass(
+                    hazeState = hazeState,
+                    shape = JupitorxRadius.SheetFloatingShape,
+                    shadowElevation = 10.dp,
+                    tintAlpha = 0.55f,
+                    blurRadius = 9.dp
+                )
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .size(width = 38.dp, height = 5.dp)
+                        .clip(CircleShape)
+                        .background(colors.textSecondary.copy(alpha = 0.45f))
+                )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -239,7 +265,7 @@ fun JumpToPageSheet(
             ) {
                 Text(
                     text = "Jump to page",
-                    style = JupitorxTextStyles.SectionTitle.copy(fontSize = 18.sp),
+                    style = JupitorxTextStyles.SubSectionTitle,
                     color = colors.textPrimary
                 )
                 TextButton(
@@ -255,7 +281,7 @@ fun JumpToPageSheet(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Bookmark p.$currentPage", fontFamily = InterFontFamily, fontWeight = FontWeight.Medium)
+                    Text("Bookmark p.$currentPage", fontFamily = ManropeFontFamily, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -310,7 +336,8 @@ fun JumpToPageSheet(
                         .weight(1f)
                         .testTag("jump_page_input")
                 )
-                Button(
+                JupitorxPrimaryButton(
+                    text = "Go",
                     onClick = {
                         val parsed = textValue.toIntOrNull()
                         if (parsed == null || parsed !in 1..totalPages) {
@@ -320,22 +347,16 @@ fun JumpToPageSheet(
                             onDismiss()
                         }
                     },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
-                    modifier = Modifier
-                        .height(54.dp)
-                        .testTag("jump_page_go_button")
-                ) {
-                    Text("Go", fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
-                }
+                    modifier = Modifier.testTag("jump_page_go_button")
+                )
             }
 
             if (bookmarks.isNotEmpty()) {
                 HorizontalDivider(color = colors.divider)
                 Text(
                     text = "Bookmarks (${bookmarks.size})",
-                    fontFamily = InterFontFamily,
-                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = ManropeFontFamily,
+                    fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
                     color = colors.textSecondary
                 )
@@ -346,7 +367,7 @@ fun JumpToPageSheet(
                     items(items = bookmarks, key = { it.id }) { bm ->
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = colors.accent.copy(alpha = if (colors.isDark) 0.18f else 0.10f),
+                            color = colors.softAccent,
                             border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.25f)),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(14.dp))
@@ -370,15 +391,15 @@ fun JumpToPageSheet(
                                 Column {
                                     Text(
                                         text = "Page ${bm.pageNumber}",
-                                        fontFamily = InterFontFamily,
-                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = ManropeFontFamily,
+                                        fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp,
                                         color = colors.textPrimary
                                     )
                                     if (bm.note.isNotBlank()) {
                                         Text(
                                             text = bm.note,
-                                            fontFamily = InterFontFamily,
+                                            fontFamily = ManropeFontFamily,
                                             fontSize = 11.sp,
                                             color = colors.textSecondary,
                                             maxLines = 1,
@@ -403,6 +424,7 @@ fun JumpToPageSheet(
                 }
             }
         }
+        }
     }
 }
 
@@ -425,7 +447,8 @@ fun ReaderPreferencesSheet(
     onOpenWithAnotherApp: () -> Unit,
     showExternalActions: Boolean,
     onDismiss: () -> Unit,
-    onShare: (() -> Unit)? = null
+    onShare: (() -> Unit)? = null,
+    hazeState: HazeState? = null
 ) {
     val colors = JupitorxTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -433,23 +456,43 @@ fun ReaderPreferencesSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = if (colors.isDark) Color(0xFF141B35) else Color.White,
-        contentColor = colors.textPrimary
+        shape = JupitorxRadius.SheetTopShape,
+        containerColor = Color.Transparent,
+        contentColor = colors.textPrimary,
+        dragHandle = null,
+        scrimColor = SubtleScrim
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 8.dp, vertical = 8.dp)
+                .liquidGlass(
+                    hazeState = hazeState,
+                    shape = JupitorxRadius.SheetFloatingShape,
+                    shadowElevation = 10.dp,
+                    tintAlpha = 0.55f,
+                    blurRadius = 9.dp
+                )
         ) {
-            Text(
-                text = "Reading tools",
-                style = JupitorxTextStyles.SectionTitle.copy(fontSize = 18.sp),
-                color = colors.textPrimary
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .size(width = 38.dp, height = 5.dp)
+                        .clip(CircleShape)
+                        .background(colors.textSecondary.copy(alpha = 0.45f))
+                )
+                Text(
+                    text = "Reading tools",
+                    style = JupitorxTextStyles.SubSectionTitle,
+                    color = colors.textPrimary
+                )
 
             // Paper / Reading Mode
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -457,8 +500,11 @@ fun ReaderPreferencesSheet(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Paper mode", style = JupitorxTextStyles.FileName, color = colors.textPrimary)
             }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(ReaderPaperMode.entries) { mode ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ReaderPaperMode.entries.forEach { mode ->
                     val selected = mode == paperMode
                     val previewBg = when (mode) {
                         ReaderPaperMode.MATCH_APP -> colors.subtleChipSurface
@@ -473,30 +519,38 @@ fun ReaderPreferencesSheet(
                         ReaderPaperMode.DARK, ReaderPaperMode.OLED -> Color(0xFFEEF2FF)
                         ReaderPaperMode.MATCH_APP -> colors.textPrimary
                     }
-                    Surface(
-                        shape = CircleShape,
-                        color = previewBg,
-                        border = BorderStroke(
-                            width = if (selected) 2.dp else 1.dp,
-                            color = if (selected) colors.accent else colors.cardBorder
-                        ),
+                    Box(
                         modifier = Modifier
-                            .height(48.dp)
-                            .clip(CircleShape)
+                            .weight(1f)
+                            .height(JupitorxSpacing.MinTouchTarget)
                             .clickable { onPaperModeChange(mode) }
-                            .testTag("paper_mode_${mode.name.lowercase()}")
+                            .testTag("paper_mode_${mode.name.lowercase()}"),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            contentAlignment = Alignment.Center
+                        Surface(
+                            shape = CircleShape,
+                            color = previewBg,
+                            border = BorderStroke(
+                                width = if (selected) 2.dp else 1.dp,
+                                color = if (selected) colors.accent else colors.cardBorder
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(JupitorxSpacing.FilterPillHeight)
                         ) {
-                            Text(
-                                text = mode.label,
-                                fontFamily = InterFontFamily,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                fontSize = 13.sp,
-                                color = previewFg
-                            )
+                            Box(
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    fontFamily = ManropeFontFamily,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    color = previewFg
+                                )
+                            }
                         }
                     }
                 }
@@ -516,8 +570,8 @@ fun ReaderPreferencesSheet(
                     }
                     Text(
                         text = "${(fontScale * 100).roundToInt()}%",
-                        fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = ManropeFontFamily,
+                        fontWeight = FontWeight.Bold,
                         color = colors.accent
                     )
                 }
@@ -535,8 +589,8 @@ fun ReaderPreferencesSheet(
                     Text("Line spacing", style = JupitorxTextStyles.FileDetail, color = colors.textSecondary)
                     Text(
                         text = String.format("%.1f×", lineSpacing),
-                        fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = ManropeFontFamily,
+                        fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
                         color = colors.accent
                     )
@@ -564,9 +618,13 @@ fun ReaderPreferencesSheet(
                         color = colors.textSecondary
                     )
                 }
+                val toggleHaptic = LocalHapticFeedback.current
                 Switch(
                     checked = keepScreenOn,
-                    onCheckedChange = onKeepScreenOnChange,
+                    onCheckedChange = { enabled ->
+                        toggleHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onKeepScreenOnChange(enabled)
+                    },
                     colors = SwitchDefaults.colors(checkedTrackColor = colors.accent, checkedThumbColor = Color.White),
                     modifier = Modifier.testTag("reader_keep_screen_on_toggle")
                 )
@@ -576,63 +634,43 @@ fun ReaderPreferencesSheet(
                 HorizontalDivider(color = colors.divider)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Button(
+                    JupitorxSecondaryButton(
+                        text = "Print",
                         onClick = {
                             onDismiss()
                             onPrint()
                         },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.subtleChipSurface,
-                            contentColor = colors.textPrimary
-                        ),
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
                             .testTag("reader_print_button")
-                    ) {
-                        Text("Print", fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
-                    }
-                    Button(
+                    )
+                    JupitorxPrimaryButton(
+                        text = "Open with…",
                         onClick = {
                             onDismiss()
                             onOpenWithAnotherApp()
                         },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.accent,
-                            contentColor = Color.White
-                        ),
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
                             .testTag("reader_open_external_button")
-                    ) {
-                        Text("Open with…", fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
-                    }
+                    )
                 }
                 if (onShare != null) {
-                    Button(
+                    JupitorxSecondaryButton(
+                        text = "Share file",
                         onClick = {
                             onDismiss()
                             onShare()
                         },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.subtleChipSurface,
-                            contentColor = colors.textPrimary
-                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
                             .testTag("reader_share_button")
-                    ) {
-                        Text("Share file", fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
-                    }
+                    )
                 }
             }
+        }
         }
     }
 }
@@ -647,8 +685,9 @@ fun BookmarkNoteDialog(
     var note by remember { mutableStateOf(initialNote) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
-        title = { Text("Bookmark page $pageNumber", style = JupitorxTextStyles.SectionTitle) },
+        shape = JupitorxRadius.DialogShape,
+        containerColor = JupitorxTheme.colors.card,
+        title = { Text("Bookmark page $pageNumber", style = JupitorxTextStyles.SectionTitle, color = JupitorxTheme.colors.textPrimary) },
         text = {
             OutlinedTextField(
                 value = note,
@@ -656,23 +695,21 @@ fun BookmarkNoteDialog(
                 label = { Text("Optional note") },
                 placeholder = { Text("e.g., Key formula or summary") },
                 singleLine = true,
+                shape = RoundedCornerShape(JupitorxRadius.Control),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("bookmark_note_input")
             )
         },
         confirmButton = {
-            TextButton(
+            JupitorxPrimaryButton(
+                text = "Save",
                 onClick = { onSave(note) },
                 modifier = Modifier.testTag("bookmark_save_button")
-            ) {
-                Text("Save", fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold)
-            }
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", fontFamily = InterFontFamily)
-            }
+            JupitorxTextButton(text = "Cancel", onClick = onDismiss)
         }
     )
 }

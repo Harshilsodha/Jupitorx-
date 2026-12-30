@@ -34,7 +34,7 @@
     overflow-x: hidden;
   }
   body {
-    padding: 96px 8px 92px 8px;
+    padding: 68px 0 16px 0;
   }
   #status {
     text-align: center;
@@ -45,42 +45,55 @@
   }
   #docx-stage {
     width: 100%;
-    margin: 0 auto;
-    overflow: hidden;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
   }
-  /* Override docx-preview wrapper so pages fit cleanly inside the mobile screen width */
   #docx-stage .docx-wrapper {
     background: transparent !important;
     padding: 0 !important;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 12px;
+    margin: 0 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+    width: 100% !important;
   }
-  #docx-stage .docx-wrapper > section.docx {
+  #docx-stage .docx-page-scaler {
+    position: relative !important;
+    display: block !important;
+    flex: 0 0 auto !important;
+    overflow: hidden !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: var(--page-bg);
+    width: 100%;
+  }
+  #docx-stage section.docx {
     background: var(--page-bg) !important;
     color: #0C1636 !important;
-    border-radius: 10px;
-    border: 1px solid var(--border-color);
-    box-shadow: var(--page-shadow) !important;
+    box-sizing: border-box !important;
+    flex: 0 0 auto !important;
+    flex-shrink: 0 !important;
     margin: 0 !important;
-    transform-origin: top center;
-    overflow: hidden;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    transform-origin: top left !important;
+    overflow: hidden !important;
     font-family: 'Noto Serif Gujarati', 'Noto Serif Devanagari', 'Noto Sans Gujarati', 'Noto Sans Devanagari', Georgia, serif;
   }
-  #docx-stage img {
+  #docx-stage section.docx img {
     max-width: 100%;
     height: auto;
   }
-  #docx-stage table {
-    max-width: 100%;
+  #docx-stage section.docx table {
     border-collapse: collapse;
-  }
-  #docx-stage .docx-page-scaler {
-    width: 100%;
-    display: flex;
-    justify-content: center;
-    overflow: hidden;
   }
   .hidden { display: none !important; }
 </style>

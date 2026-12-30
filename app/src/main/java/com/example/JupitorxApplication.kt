@@ -1,7 +1,10 @@
 package com.example
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import com.example.data.local.JupitorxDatabase
+import com.example.data.pdf.PdfThumbnailRenderer
+import com.example.data.reader.MemoryTrimRegistry
 import com.example.data.repository.DocumentRepository
 import com.example.data.repository.PreferencesRepository
 import com.example.data.saf.SafHelper
@@ -25,6 +28,18 @@ class JupitorxApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashReporter.install(this)
         container = AppContainer(this)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+        ) {
+            PdfThumbnailRenderer.clearCache()
+            MemoryTrimRegistry.dispatchTrim(level)
+        }
     }
 }

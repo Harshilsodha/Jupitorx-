@@ -2,48 +2,31 @@
   "use strict";
 
   var params = new URLSearchParams(window.location.search);
-  var isDark = params.get("theme") === "dark";
+  var initialTheme = params.get("theme") || "white_auto";
   var docFile = params.get("file") || "current.pptx";
   var docUrl = "https://appassets.androidplatform.net/doc/" + encodeURIComponent(docFile);
-  if (isDark) document.documentElement.classList.add("dark");
+  if (initialTheme === "dark" || initialTheme === "oled" || initialTheme === "white_auto") {
+    document.documentElement.classList.add("dark");
+  }
 
   var statusEl = document.getElementById("status");
   var stageEl = document.getElementById("pptx-stage");
   var slideRecords = [];
   var currentSlide = 1;
-  var didFinish = false;
 
   function notifyReady(count) {
-    didFinish = true;
     if (window.AndroidBridge && window.AndroidBridge.onReady) {
       window.AndroidBridge.onReady(Math.max(1, count || 1));
     }
   }
 
   function notifyError(msg) {
-    if (didFinish) return;
-    didFinish = true;
-    var text = String(msg || "Could not render presentation.");
-    if (statusEl) {
-      statusEl.textContent = text;
-      statusEl.classList.remove("hidden");
-    }
+    statusEl.textContent = msg;
+    statusEl.classList.remove("hidden");
     if (window.AndroidBridge && window.AndroidBridge.onError) {
-      window.AndroidBridge.onError(text);
+      window.AndroidBridge.onError(String(msg || "Could not render presentation."));
     }
   }
-
-  window.addEventListener("error", function (ev) {
-    if (!didFinish) {
-      notifyError((ev && ev.message) ? ev.message : "Presentation viewer script error.");
-    }
-  });
-  window.addEventListener("unhandledrejection", function (ev) {
-    if (!didFinish) {
-      var reason = ev && ev.reason;
-      notifyError((reason && reason.message) ? reason.message : "Could not render presentation.");
-    }
-  });
 
   function notifyPage(p) {
     var total = Math.max(1, slideRecords.length);
@@ -58,15 +41,37 @@
 
   function stripExternalCssUrls(cssText) {
     if (!cssText) return "";
-    return cssText.replace(/url\(\s*['"]?\s*(?:https?:|\/\/|file:|ftp:)[^)]*\)/gi, "none");
+    var css = String(cssText);
+    css = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    css = css.replace(/\\([0-9a-fA-F]{1,6})\s?/g, function (_m, hex) {
+      var code = parseInt(hex, 16);
+      return (code >= 0x20 && code <= 0x7e) ? String.fromCharCode(code) : "";
+    });
+    css = css.replace(/\\([a-zA-Z])/g, "$1");
+    css = css.replace(/@import\b[^;]*;?/gi, "");
+    css = css.replace(/expression\s*\([^)]*\)/gi, "none");
+    css = css.replace(/behavior\s*:[^;}]*/gi, "");
+    css = css.replace(/-moz-binding\s*:[^;}]*/gi, "");
+    css = css.replace(/url\s*\(([^)]*)\)/gi, function (_m, rawInner) {
+      var inner = String(rawInner || "").trim().replace(/^['"]|['"]$/g, "").trim();
+      if (/^#/.test(inner)) return "url(" + inner + ")";
+      if (/^data:image\/(?:png|jpeg|jpg|gif|webp|bmp);base64,[a-z0-9+/=\s]+$/i.test(inner)) {
+        return "url(\"" + inner.replace(/\s+/g, "") + "\")";
+      }
+      return "none";
+    });
+    css = css.replace(/position\s*:\s*fixed\b/gi, "position:relative");
+    return css;
   }
 
   function sanitizeSlideNode(node) {
+    // Convert any drawn <canvas> elements (charts/gradients) to safe static PNG images
+    // before DOMPurify re-parses the markup, since outerHTML drops canvas pixel buffers.
     var canvases = node.querySelectorAll("canvas");
     for (var c = 0; c < canvases.length; c++) {
       var cv = canvases[c];
       try {
-        if (cv.width > 0 && cv.height > 0 && cv.parentNode) {
+        if (cv.width > 0 && cv.height > 0) {
           var img = document.createElement("img");
           img.src = cv.toDataURL("image/png");
           img.style.cssText = cv.style.cssText;
@@ -76,10 +81,11 @@
           cv.parentNode.replaceChild(img, cv);
         }
       } catch (_e) {
-        // Ignore unreadable tainted canvas
+        // Leave out unreadable tainted canvas
       }
     }
 
+    // Capture safe internal <style> rules inside the rendered node if any
     var styles = node.querySelectorAll("style");
     var cssBlocks = [];
     for (var i = 0; i < styles.length; i++) {
@@ -89,7 +95,7 @@
     var cleanHtml = DOMPurify.sanitize(node.outerHTML, {
       FORBID_TAGS: ["script", "iframe", "object", "embed", "form", "input", "textarea", "select", "button", "link", "meta", "base", "style"],
       FORBID_ATTR: ["srcset", "formaction"],
-      ALLOWED_URI_REGEXP: /^(?:data:image\/(?:png|jpeg|jpg|gif|webp|bmp|svg\+xml|tiff|x-icon);|blob:|#)/i,
+      ALLOWED_URI_REGEXP: /^(?:data:image\/(?:png|jpeg|jpg|gif|webp|bmp|svg\+xml);|blob:|#)/i,
       ALLOW_DATA_ATTR: false
     });
 
@@ -106,6 +112,7 @@
       anchors[j].removeAttribute("href");
     }
 
+    // Add Indic font fallbacks for Gujarati & Hindi
     var textEls = holder.querySelectorAll("span, p, div, td, th");
     for (var k = 0; k < textEls.length; k++) {
       var ff = textEls[k].style.fontFamily;
@@ -117,7 +124,7 @@
   }
 
   function fitSlidesToWidth() {
-    var availableW = Math.max(260, document.documentElement.clientWidth - 20);
+    var availableW = Math.max(240, document.documentElement.clientWidth || window.innerWidth || 360);
     for (var i = 0; i < slideRecords.length; i++) {
       var rec = slideRecords[i];
       var scale = availableW / rec.naturalW;
@@ -125,7 +132,7 @@
       rec.viewport.style.height = Math.round(rec.naturalH * scale) + "px";
       rec.inner.style.width = rec.naturalW + "px";
       rec.inner.style.height = rec.naturalH + "px";
-      rec.inner.style.transform = "scale(" + scale.toFixed(4) + ")";
+      rec.inner.style.transform = "scale(" + scale.toFixed(5) + ")";
     }
   }
 
@@ -148,29 +155,7 @@
     notifyPage(bestIdx + 1);
   }
 
-  function extractRawSlides(scratch) {
-    var rawSlides = [];
-    var wrapper = scratch.querySelector(".pptx-preview-wrapper");
-    var candidateParent = wrapper || scratch;
-    var children = candidateParent.children;
-    for (var i = 0; i < children.length; i++) {
-      var el = children[i];
-      if (el.tagName && el.tagName.toLowerCase() !== "style") {
-        rawSlides.push(el);
-      }
-    }
-    if (rawSlides.length === 0 && scratch.children.length > 0) {
-      for (var j = 0; j < scratch.children.length; j++) {
-        if (scratch.children[j].tagName && scratch.children[j].tagName.toLowerCase() !== "style") {
-          rawSlides.push(scratch.children[j]);
-        }
-      }
-    }
-    return rawSlides;
-  }
-
   async function run() {
-    var scratch = null;
     try {
       if (typeof window.pptxPreview === "undefined" || typeof window.DOMPurify === "undefined") {
         throw new Error("Offline presentation libraries failed to load.");
@@ -187,7 +172,7 @@
 
       var baseW = 960;
       var baseH = 540;
-      scratch = document.createElement("div");
+      var scratch = document.createElement("div");
       scratch.style.position = "fixed";
       scratch.style.left = "-99999px";
       scratch.style.top = "0";
@@ -201,8 +186,33 @@
       });
 
       var pptxObj = await viewer.preview(buffer);
-      var rawSlides = extractRawSlides(scratch);
 
+      // Extract real rendered slide elements and aspect ratios (skip prev/next arrow buttons)
+      var rawSlides = [];
+      var directSlides = scratch.querySelectorAll(".pptx-preview-slide-wrapper");
+      if (directSlides && directSlides.length > 0) {
+        for (var d = 0; d < directSlides.length; d++) {
+          rawSlides.push(directSlides[d]);
+        }
+      } else {
+        var wrapper = scratch.querySelector(".pptx-preview-wrapper");
+        var candidateParent = wrapper || scratch;
+        var children = candidateParent.children;
+        for (var i = 0; i < children.length; i++) {
+          var el = children[i];
+          var cls = (el.className || "").toString();
+          if (
+            el.tagName &&
+            el.tagName.toLowerCase() !== "style" &&
+            cls.indexOf("pptx-preview-wrapper-next") === -1 &&
+            cls.indexOf("pptx-preview-wrapper-prev") === -1
+          ) {
+            rawSlides.push(el);
+          }
+        }
+      }
+
+      // Copy any top-level <style> tags generated by pptx-preview (sanitized against external URLs)
       var topStyles = scratch.querySelectorAll("style");
       var combinedCss = "";
       for (var s = 0; s < topStyles.length; s++) {
@@ -219,6 +229,7 @@
       slideRecords = [];
       var total = rawSlides.length;
       if (total === 0) {
+        document.body.removeChild(scratch);
         throw new Error("No slides could be rendered from this PPTX file.");
       }
 
@@ -233,11 +244,9 @@
 
         var card = document.createElement("div");
         card.className = "slide-card";
-        card.style.scrollMarginTop = "90px";
 
         var viewport = document.createElement("div");
         viewport.className = "slide-viewport";
-        viewport.style.boxShadow = isDark ? "none" : "0 2px 10px rgba(12, 22, 54, 0.08)";
 
         var inner = document.createElement("div");
         inner.className = "slide-inner";
@@ -250,37 +259,56 @@
         viewport.appendChild(inner);
         card.appendChild(viewport);
 
-        if (total > 1) {
-          var lbl = document.createElement("div");
-          lbl.className = "slide-label";
-          lbl.textContent = "Slide " + (k + 1) + " of " + total;
-          card.appendChild(lbl);
-        }
-
         stageEl.appendChild(card);
+        viewport.dataset.slideIdx = String(k);
         slideRecords.push({
-          card: card,
           viewport: viewport,
           inner: inner,
           naturalW: natW,
-          naturalH: natH
+          naturalH: natH,
+          attached: true
         });
       }
 
-      if (scratch && scratch.parentNode) {
-        scratch.parentNode.removeChild(scratch);
-        scratch = null;
-      }
+      document.body.removeChild(scratch);
       statusEl.classList.add("hidden");
       fitSlidesToWidth();
 
+      // Virtualize off-screen slide DOM on decks > 8 slides while preserving exact placeholder height
+      if (slideRecords.length > 8 && typeof window.IntersectionObserver === "function") {
+        var slideObserver = new IntersectionObserver(function (entries) {
+          for (var e = 0; e < entries.length; e++) {
+            var entry = entries[e];
+            var idx = parseInt(entry.target.dataset.slideIdx || "-1", 10);
+            var rec = slideRecords[idx];
+            if (!rec) continue;
+            if (entry.isIntersecting) {
+              if (!rec.attached) {
+                rec.viewport.appendChild(rec.inner);
+                rec.attached = true;
+              }
+            } else if (rec.attached) {
+              if (rec.inner.parentNode === rec.viewport) {
+                rec.viewport.removeChild(rec.inner);
+              }
+              rec.attached = false;
+            }
+          }
+        }, { rootMargin: "1200px 0px" });
+        for (var o = 0; o < slideRecords.length; o++) {
+          slideObserver.observe(slideRecords[o].viewport);
+        }
+      }
+
       window.addEventListener("resize", fitSlidesToWidth);
+      window.addEventListener("orientationchange", function () {
+        setTimeout(fitSlidesToWidth, 120);
+        setTimeout(fitSlidesToWidth, 360);
+      });
       window.addEventListener("scroll", trackScroll, { passive: true });
       notifyReady(total);
+      window.setReaderTheme(initialTheme);
     } catch (err) {
-      if (scratch && scratch.parentNode) {
-        scratch.parentNode.removeChild(scratch);
-      }
       var msg = (err && err.message) ? err.message : "Could not render this PPTX file. It may be encrypted or damaged.";
       notifyError(msg);
     }
@@ -289,15 +317,12 @@
   window.setReaderTheme = function (mode) {
     document.documentElement.classList.remove("dark", "sepia", "oled");
     var bg = "#E9EEF7";
-    var dark = false;
-    if (mode === "dark") {
+    if (mode === "white_auto" || mode === "dark") {
       document.documentElement.classList.add("dark");
       bg = "#0A0F22";
-      dark = true;
     } else if (mode === "oled") {
       document.documentElement.classList.add("dark", "oled");
       bg = "#000000";
-      dark = true;
     } else if (mode === "sepia") {
       document.documentElement.classList.add("sepia");
       bg = "#EFE5D3";
@@ -305,8 +330,15 @@
     document.documentElement.style.background = bg;
     document.body.style.background = bg;
     for (var i = 0; i < slideRecords.length; i++) {
-      slideRecords[i].viewport.style.filter = (mode === "sepia") ? "sepia(0.20) brightness(0.97)" : "";
-      slideRecords[i].viewport.style.boxShadow = dark ? "none" : "0 2px 10px rgba(12, 22, 54, 0.08)";
+      if (mode === "sepia") {
+        slideRecords[i].viewport.style.filter = "sepia(0.22) brightness(0.96)";
+      } else if (mode === "dark") {
+        slideRecords[i].viewport.style.filter = "brightness(0.84) contrast(1.05)";
+      } else if (mode === "oled") {
+        slideRecords[i].viewport.style.filter = "brightness(0.76) contrast(1.08)";
+      } else {
+        slideRecords[i].viewport.style.filter = "";
+      }
     }
   };
 
@@ -314,8 +346,12 @@
     if (!slideRecords || slideRecords.length === 0) return;
     var targetIdx = Math.max(0, Math.min(slideRecords.length - 1, (parseInt(page, 10) || 1) - 1));
     var target = slideRecords[targetIdx];
-    if (target && target.card) {
-      target.card.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (target && target.viewport) {
+      if (!target.attached) {
+        target.viewport.appendChild(target.inner);
+        target.attached = true;
+      }
+      target.viewport.scrollIntoView({ behavior: "smooth", block: "start" });
       notifyPage(targetIdx + 1);
     }
   };

@@ -3,7 +3,7 @@
 
     <application
         android:name=".JupitorxApplication"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
@@ -48,7 +48,6 @@
                 <data android:mimeType="text/csv" />
                 <data android:mimeType="text/tab-separated-values" />
                 <data android:mimeType="image/*" />
-                <data android:mimeType="application/octet-stream" />
             </intent-filter>
 
             <!-- Allow Share -> Jupitorx from chat and email apps -->
@@ -73,7 +72,6 @@
                 <data android:mimeType="text/csv" />
                 <data android:mimeType="text/tab-separated-values" />
                 <data android:mimeType="image/*" />
-                <data android:mimeType="application/octet-stream" />
             </intent-filter>
         </activity>
 

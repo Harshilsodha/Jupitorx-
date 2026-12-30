@@ -3,8 +3,6 @@ package com.example.ui.screens
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,86 +18,79 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.BlurOn
-import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material.icons.outlined.DeleteSweep
-import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.Restore
-import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.model.GlassMode
 import com.example.data.model.ThemeMode
 import com.example.data.model.formatFileSize
 import com.example.data.saf.SafHelper
+import com.example.ui.components.JupitorxCircleIconButton
 import com.example.ui.components.JupitorxMotion
+import com.example.ui.components.JupitorxScreenHeader
 import com.example.ui.components.pressScale
-import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.JupitorxRadius
+import com.example.ui.theme.JupitorxSpacing
 import com.example.ui.theme.JupitorxTextStyles
 import com.example.ui.theme.JupitorxTheme
+import com.example.ui.theme.ManropeFontFamily
+import com.example.ui.theme.NewsreaderFontFamily
+import kotlinx.coroutines.CancellationException
 
 @Composable
 fun SettingsScreen(
     themeMode: ThemeMode,
-    skyAnimationEnabled: Boolean,
-    glassMode: GlassMode,
     totalDocuments: Int,
     folderCount: Int,
-    hasSamples: Boolean,
     storageStats: SafHelper.StorageUsageStats = SafHelper.StorageUsageStats(0L, 0, 0L),
     onThemeModeChange: (ThemeMode) -> Unit,
-    onSkyAnimationChange: (Boolean) -> Unit,
-    onGlassModeChange: (GlassMode) -> Unit,
     onClearTempCache: () -> Unit = {},
     onCleanOrphanedCopies: () -> Unit = {},
-    onRestoreSamples: () -> Unit,
-    onRemoveSamples: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = JupitorxTheme.colors
+    val context = LocalContext.current
     val reducedMotion = com.example.ui.components.LocalReducedMotion.current
     var backProgress by remember { mutableFloatStateOf(0f) }
-    var showRemoveSamplesDialog by remember { androidx.compose.runtime.mutableStateOf(false) }
+    var showCleanConfirmDialog by remember { mutableStateOf(false) }
+    val appVersion = remember(context) {
+        runCatching {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0"
+        }.getOrDefault("1.0")
+    }
 
     PredictiveBackHandler { progressFlow ->
         try {
@@ -122,163 +113,48 @@ fun SettingsScreen(
                 }
             }
             .background(colors.background)
-            .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // Top Bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier
-                    .semantics { contentDescription = "Back" }
-                    .testTag("settings_back_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = null,
-                    tint = colors.textPrimary
+        JupitorxScreenHeader(
+            title = "Settings",
+            leading = {
+                JupitorxCircleIconButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    onClick = onBack,
+                    modifier = Modifier.testTag("settings_back_button")
                 )
             }
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-                text = "Settings",
-                style = JupitorxTextStyles.AppName.copy(fontSize = 26.sp),
-                color = colors.textPrimary
-            )
-        }
+        )
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            contentPadding = PaddingValues(horizontal = JupitorxSpacing.ScreenMargin, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
-            // Appearance group
+            // Appearance group (Theme only)
             item {
                 SettingsGroupLabel("Appearance")
                 Spacer(modifier = Modifier.height(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = colors.card,
-                    border = BorderStroke(1.dp, colors.cardBorder)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        // Theme picker
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            SettingsIconBadge(Icons.Outlined.Palette)
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    text = "Theme",
-                                    style = JupitorxTextStyles.FileName,
-                                    color = colors.textPrimary
-                                )
-                                Text(
-                                    text = "Follow device setting or choose light / dark",
-                                    style = JupitorxTextStyles.FileDetail,
-                                    color = colors.textSecondary
-                                )
-                            }
-                        }
+                SettingsCard {
+                    Column(modifier = Modifier.padding(vertical = 14.dp)) {
+                        Text(
+                            text = "Theme",
+                            style = JupitorxTextStyles.FileName,
+                            color = colors.textPrimary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Follow your phone, or pick one",
+                            style = JupitorxTextStyles.FileDetail,
+                            color = colors.textSecondary
+                        )
                         Spacer(modifier = Modifier.height(12.dp))
                         SegmentedOptionRow(
                             options = ThemeMode.entries.map { it.label },
                             selectedIndex = themeMode.ordinal,
                             testTagPrefix = "theme_option_",
                             onSelect = { idx -> onThemeModeChange(ThemeMode.entries[idx]) }
-                        )
-
-                        Spacer(modifier = Modifier.height(16.dp))
-                        HorizontalDivider(color = colors.divider)
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        // Sky animation toggle
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                val skyBadgeScale = animateFloatAsState(
-                                    targetValue = if (skyAnimationEnabled) 1.06f else 0.94f,
-                                    animationSpec = JupitorxMotion.bouncySpring(),
-                                    label = "sky_badge_scale"
-                                )
-                                val skyBadgeRotate = animateFloatAsState(
-                                    targetValue = if (skyAnimationEnabled) 0f else -14f,
-                                    animationSpec = JupitorxMotion.bouncySpring(),
-                                    label = "sky_badge_rot"
-                                )
-                                Box(
-                                    modifier = Modifier.graphicsLayer {
-                                        val s = skyBadgeScale.value
-                                        scaleX = s
-                                        scaleY = s
-                                        rotationZ = skyBadgeRotate.value
-                                    }
-                                ) {
-                                    SettingsIconBadge(Icons.Outlined.AutoAwesome)
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column {
-                                    Text(
-                                        text = "Jupiter orbit animation",
-                                        style = JupitorxTextStyles.FileName,
-                                        color = colors.textPrimary
-                                    )
-                                    Text(
-                                        text = "Rotating Jupiter with orbiting document icons",
-                                        style = JupitorxTextStyles.FileDetail,
-                                        color = colors.textSecondary
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Switch(
-                                checked = skyAnimationEnabled,
-                                onCheckedChange = onSkyAnimationChange,
-                                colors = SwitchDefaults.colors(
-                                    checkedTrackColor = colors.accent,
-                                    checkedThumbColor = Color.White
-                                ),
-                                modifier = Modifier.testTag("settings_sky_toggle")
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(16.dp))
-                        HorizontalDivider(color = colors.divider)
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        // Glass mode selector (Frosted vs Clear)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            SettingsIconBadge(Icons.Outlined.BlurOn)
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    text = "Glass surface",
-                                    style = JupitorxTextStyles.FileName,
-                                    color = colors.textPrimary
-                                )
-                                Text(
-                                    text = "Applies to floating bars and glass controls",
-                                    style = JupitorxTextStyles.FileDetail,
-                                    color = colors.textSecondary
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(12.dp))
-                        SegmentedOptionRow(
-                            options = GlassMode.entries.map { it.label },
-                            selectedIndex = glassMode.ordinal,
-                            testTagPrefix = "glass_option_",
-                            onSelect = { idx -> onGlassModeChange(GlassMode.entries[idx]) }
                         )
                     }
                 }
@@ -288,170 +164,198 @@ fun SettingsScreen(
             item {
                 SettingsGroupLabel("Library")
                 Spacer(modifier = Modifier.height(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = colors.card,
-                    border = BorderStroke(1.dp, colors.cardBorder)
-                ) {
+                SettingsCard {
                     Column {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                .padding(vertical = 14.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "Documents indexed",
-                                style = JupitorxTextStyles.FileName,
+                                style = JupitorxTextStyles.FileName.copy(fontWeight = FontWeight.Medium),
                                 color = colors.textPrimary
                             )
                             Text(
                                 text = "$totalDocuments",
                                 style = JupitorxTextStyles.FileName,
-                                color = colors.accent
+                                color = colors.textPrimary
                             )
                         }
-                        HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 16.dp))
+                        HorizontalDivider(thickness = 1.dp, color = colors.divider)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                .padding(vertical = 14.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "Added folders",
-                                style = JupitorxTextStyles.FileName,
+                                style = JupitorxTextStyles.FileName.copy(fontWeight = FontWeight.Medium),
                                 color = colors.textPrimary
                             )
                             Text(
                                 text = "$folderCount",
                                 style = JupitorxTextStyles.FileName,
-                                color = colors.accent
-                            )
-                        }
-                        HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 16.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    if (hasSamples) {
-                                        showRemoveSamplesDialog = true
-                                    } else {
-                                        onRestoreSamples()
-                                    }
-                                }
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
-                                .testTag("settings_samples_action"),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = if (hasSamples) Icons.Outlined.DeleteSweep else Icons.Outlined.Restore,
-                                contentDescription = null,
-                                tint = colors.accent,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = if (hasSamples) "Remove sample documents" else "Restore sample documents",
-                                style = JupitorxTextStyles.FileName,
-                                color = colors.accent
+                                color = colors.textPrimary
                             )
                         }
                     }
                 }
             }
 
-            // Storage & Offline Copies group
+            // Storage group with two-colour bar
             item {
-                SettingsGroupLabel("Storage & offline copies")
+                val totalStorage = (storageStats.privateCopiesBytes + storageStats.tempCacheBytes)
+                val offlineFraction = if (totalStorage > 0L) {
+                    (storageStats.privateCopiesBytes.toFloat() / totalStorage.toFloat()).coerceIn(0f, 1f)
+                } else 0f
+                val cacheFraction = if (totalStorage > 0L) {
+                    (storageStats.tempCacheBytes.toFloat() / totalStorage.toFloat()).coerceIn(0f, 1f)
+                } else 0f
+
+                SettingsGroupLabel("Storage")
                 Spacer(modifier = Modifier.height(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = colors.card,
-                    border = BorderStroke(1.dp, colors.cardBorder)
-                ) {
+                SettingsCard {
                     Column {
-                        Row(
+                        // Two-colour bar
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(vertical = 14.dp)
                         ) {
                             Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(10.dp)
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(colors.background),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                SettingsIconBadge(Icons.Outlined.Storage)
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column {
-                                    Text(
-                                        text = "Offline private copies",
-                                        style = JupitorxTextStyles.FileName,
-                                        color = colors.textPrimary
-                                    )
-                                    Text(
-                                        text = "${storageStats.privateCopiesCount} file${if (storageStats.privateCopiesCount == 1) "" else "s"} saved for reliable offline access",
-                                        style = JupitorxTextStyles.FileDetail,
-                                        color = colors.textSecondary
+                                if (offlineFraction > 0.005f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(offlineFraction)
+                                            .fillMaxHeight()
+                                            .background(colors.accent)
                                     )
                                 }
+                                if (cacheFraction > 0.005f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(cacheFraction)
+                                            .fillMaxHeight()
+                                            .background(colors.amber)
+                                    )
+                                }
+                                val remaining = (1f - offlineFraction - cacheFraction).coerceAtLeast(0f)
+                                if (totalStorage == 0L || remaining > 0.005f) {
+                                    Spacer(modifier = Modifier.weight(if (totalStorage == 0L) 1f else remaining))
+                                }
                             }
-                            Text(
-                                text = formatFileSize(storageStats.privateCopiesBytes),
-                                style = JupitorxTextStyles.FileName,
-                                color = colors.accent
-                            )
                         }
-                        HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 16.dp))
+                        HorizontalDivider(thickness = 1.dp, color = colors.divider)
+                        // Offline copies
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                .padding(vertical = 14.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(9.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.accent)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Offline copies",
+                                        style = JupitorxTextStyles.FileName,
+                                        color = colors.textPrimary
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "Temporary viewer cache",
-                                    style = JupitorxTextStyles.FileName,
-                                    color = colors.textPrimary
-                                )
-                                Text(
-                                    text = "Staged office/PDF previews",
+                                    text = "${storageStats.privateCopiesCount} file${if (storageStats.privateCopiesCount == 1) "" else "s"} saved for offline use",
                                     style = JupitorxTextStyles.FileDetail,
                                     color = colors.textSecondary
                                 )
                             }
+                            Spacer(modifier = Modifier.width(12.dp))
                             Text(
-                                text = formatFileSize(storageStats.tempCacheBytes),
+                                text = formatFileSize(storageStats.privateCopiesBytes),
                                 style = JupitorxTextStyles.FileName,
-                                color = colors.textSecondary
+                                color = colors.textPrimary
                             )
                         }
-                        HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 16.dp))
+                        HorizontalDivider(thickness = 1.dp, color = colors.divider)
+                        // Temporary cache
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .padding(vertical = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(9.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.amber)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Temporary cache",
+                                        style = JupitorxTextStyles.FileName,
+                                        color = colors.textPrimary
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Previews of Office and PDF files",
+                                    style = JupitorxTextStyles.FileDetail,
+                                    color = colors.textSecondary
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = formatFileSize(storageStats.tempCacheBytes),
+                                style = JupitorxTextStyles.FileName,
+                                color = colors.textPrimary
+                            )
+                        }
+                        HorizontalDivider(thickness = 1.dp, color = colors.divider)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = JupitorxSpacing.MinTouchTarget)
                                 .clickable(onClick = onClearTempCache)
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .padding(vertical = 12.dp)
                                 .testTag("settings_clear_cache_button"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Clear temp cache",
+                                text = "Clear temporary cache",
                                 style = JupitorxTextStyles.FileName,
                                 color = colors.accent
                             )
                         }
-                        HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 16.dp))
+                        HorizontalDivider(thickness = 1.dp, color = colors.divider)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable(onClick = onCleanOrphanedCopies)
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .heightIn(min = JupitorxSpacing.MinTouchTarget)
+                                .clickable { showCleanConfirmDialog = true }
+                                .padding(vertical = 12.dp)
                                 .testTag("settings_clean_orphans_button"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -465,77 +369,89 @@ fun SettingsScreen(
                 }
             }
 
-            // About & Privacy
+            // About group
             item {
                 SettingsGroupLabel("About")
                 Spacer(modifier = Modifier.height(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = colors.card,
-                    border = BorderStroke(1.dp, colors.cardBorder)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        SettingsIconBadge(Icons.Outlined.CloudOff)
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
+                SettingsCard {
+                    Column(modifier = Modifier.padding(vertical = 14.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Text(
                                 text = "Jupitorx",
-                                style = JupitorxTextStyles.FileName.copy(fontWeight = FontWeight.SemiBold),
+                                fontFamily = NewsreaderFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 22.sp,
                                 color = colors.textPrimary
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Every file, crystal clear. 100% offline with Storage Access Framework and local Room storage. No account, no ads, and no cloud uploads.",
-                                style = JupitorxTextStyles.FileDetail.copy(lineHeight = 19.sp),
+                                text = "Version $appVersion",
+                                style = JupitorxTextStyles.FileDetail,
                                 color = colors.textSecondary
                             )
                         }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Every file, crystal clear. Works 100% offline, with no account, no ads and no cloud uploads.",
+                            style = JupitorxTextStyles.FileDetail.copy(lineHeight = 18.sp),
+                            color = colors.textSecondary
+                        )
                     }
                 }
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }
+    }
 
-        if (showRemoveSamplesDialog) {
-            AlertDialog(
-                onDismissRequest = { showRemoveSamplesDialog = false },
-                shape = RoundedCornerShape(24.dp),
-                containerColor = colors.card,
-                title = {
+    if (showCleanConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showCleanConfirmDialog = false },
+            shape = JupitorxRadius.DialogShape,
+            containerColor = colors.card,
+            title = {
+                Text(
+                    text = "Clean unused offline copies?",
+                    style = JupitorxTextStyles.SectionTitle.copy(fontSize = 19.sp),
+                    color = colors.textPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = "Jupitorx currently keeps ${storageStats.privateCopiesCount} saved offline cop${if (storageStats.privateCopiesCount == 1) "y" else "ies"} (${formatFileSize(storageStats.privateCopiesBytes)}). Only leftover copies that are no longer linked to your library will be removed. Your original files stay safe.",
+                    style = JupitorxTextStyles.FileDetail.copy(lineHeight = 20.sp),
+                    color = colors.textSecondary
+                )
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showCleanConfirmDialog = false },
+                    modifier = Modifier.testTag("clean_copies_cancel_button")
+                ) {
                     Text(
-                        text = "Remove sample documents?",
-                        style = JupitorxTextStyles.SectionTitle.copy(fontSize = 18.sp),
-                        color = colors.textPrimary
-                    )
-                },
-                text = {
-                    Text(
-                        text = "This removes the built-in preview documents from your library. You can restore them anytime from Settings.",
-                        style = JupitorxTextStyles.FileDetail.copy(fontSize = 14.sp, lineHeight = 20.sp),
+                        text = "Cancel",
+                        style = JupitorxTextStyles.ButtonLabel,
                         color = colors.textSecondary
                     )
-                },
-                dismissButton = {
-                    TextButton(onClick = { showRemoveSamplesDialog = false }) {
-                        Text("Cancel")
-                    }
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            showRemoveSamplesDialog = false
-                            onRemoveSamples()
-                        },
-                        modifier = Modifier.testTag("settings_confirm_remove_samples")
-                    ) {
-                        Text("Remove", color = colors.accent)
-                    }
                 }
-            )
-        }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showCleanConfirmDialog = false
+                        onCleanOrphanedCopies()
+                    },
+                    modifier = Modifier.testTag("clean_copies_confirm_button")
+                ) {
+                    Text(
+                        text = "Clean",
+                        style = JupitorxTextStyles.ButtonLabel,
+                        color = colors.accent
+                    )
+                }
+            }
+        )
     }
 }
 
@@ -543,33 +459,28 @@ fun SettingsScreen(
 private fun SettingsGroupLabel(text: String) {
     Text(
         text = text,
-        fontFamily = InterFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 13.sp,
-        letterSpacing = 0.2.sp,
-        color = JupitorxTheme.colors.textSecondary,
-        modifier = Modifier.padding(horizontal = 4.dp)
+        style = JupitorxTextStyles.SubSectionTitle,
+        color = JupitorxTheme.colors.textPrimary,
+        modifier = Modifier.padding(horizontal = 6.dp)
     )
 }
 
 @Composable
-private fun SettingsIconBadge(icon: ImageVector) {
+private fun SettingsCard(content: @Composable () -> Unit) {
     val colors = JupitorxTheme.colors
-    Box(
-        modifier = Modifier
-            .size(38.dp)
-            .background(
-                color = colors.accent.copy(alpha = if (colors.isDark) 0.18f else 0.10f),
-                shape = RoundedCornerShape(12.dp)
-            ),
-        contentAlignment = Alignment.Center
+    Surface(
+        shape = JupitorxRadius.CardShape,
+        color = colors.card,
+        border = if (colors.isDark) BorderStroke(0.5.dp, colors.cardBorder) else null,
+        shadowElevation = if (colors.isDark) JupitorxSpacing.CardElevationDark else JupitorxSpacing.CardElevationLight
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = colors.accent,
-            modifier = Modifier.size(20.dp)
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+        ) {
+            content()
+        }
     }
 }
 
@@ -587,8 +498,8 @@ private fun SegmentedOptionRow(
             .fillMaxWidth()
             .height(48.dp)
             .background(
-                color = colors.subtleChipSurface,
-                shape = CircleShape
+                color = colors.background,
+                shape = RoundedCornerShape(16.dp)
             )
             .padding(4.dp)
     ) {
@@ -600,7 +511,6 @@ private fun SegmentedOptionRow(
             label = "segment_thumb_offset"
         )
 
-        // Sliding pill thumb rendered in layout phase for zero-recomposition glide
         Box(
             modifier = Modifier
                 .fillMaxHeight()
@@ -614,7 +524,13 @@ private fun SegmentedOptionRow(
                         placeable.placeRelative(x = offsetPx, y = 0)
                     }
                 }
-                .clip(CircleShape)
+                .shadow(
+                    elevation = if (colors.isDark) 0.dp else 2.dp,
+                    shape = RoundedCornerShape(12.dp),
+                    ambientColor = colors.softShadow,
+                    spotColor = colors.softShadow
+                )
+                .clip(RoundedCornerShape(12.dp))
                 .background(colors.card)
         )
 
@@ -623,7 +539,7 @@ private fun SegmentedOptionRow(
                 val selected = index == selectedIndex
                 val interactionSource = remember { MutableInteractionSource() }
                 val labelColor by animateColorAsState(
-                    targetValue = if (selected) colors.textPrimary else colors.textSecondary,
+                    targetValue = if (selected) colors.accent else colors.textPrimary,
                     animationSpec = JupitorxMotion.fastSpring(),
                     label = "segment_label_$label"
                 )
@@ -631,8 +547,8 @@ private fun SegmentedOptionRow(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .pressScale(interactionSource, targetScale = 0.94f, enableHaptic = false)
-                        .clip(CircleShape)
+                        .pressScale(interactionSource, targetScale = 0.96f, enableHaptic = false)
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable(
                             interactionSource = interactionSource,
                             indication = null
@@ -647,9 +563,9 @@ private fun SegmentedOptionRow(
                 ) {
                     Text(
                         text = label,
-                        fontFamily = InterFontFamily,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        fontSize = 13.sp,
+                        fontFamily = ManropeFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp,
                         color = labelColor
                     )
                 }

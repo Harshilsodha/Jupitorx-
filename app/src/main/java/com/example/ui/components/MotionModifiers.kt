@@ -32,27 +32,32 @@ object JupitorxMotion {
 
     fun <T> fastSpring(): SpringSpec<T> = spring(
         dampingRatio = 0.88f,
-        stiffness = 540f
+        stiffness = 620f
     )
 
     fun <T> bouncySpring(): SpringSpec<T> = spring(
-        dampingRatio = 0.56f,
-        stiffness = 460f
+        dampingRatio = 0.68f,
+        stiffness = 500f
     )
 
     fun <T> gentleSpring(): SpringSpec<T> = spring(
         dampingRatio = 0.88f,
-        stiffness = 220f
+        stiffness = 320f
+    )
+
+    fun <T> sheetSpring(): SpringSpec<T> = spring(
+        dampingRatio = 0.84f,
+        stiffness = 380f
     )
 
     fun pillLeadingSpring(): SpringSpec<Dp> = spring(
-        dampingRatio = 0.82f,
-        stiffness = 500f
+        dampingRatio = 0.84f,
+        stiffness = 540f
     )
 
     fun pillTrailingSpring(): SpringSpec<Dp> = spring(
         dampingRatio = Motion.DEFAULT_DAMPING,
-        stiffness = 300f
+        stiffness = 340f
     )
 }
 

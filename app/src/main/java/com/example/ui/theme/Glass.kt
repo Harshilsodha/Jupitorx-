@@ -1,5 +1,6 @@
 package com.example.ui.theme
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -10,81 +11,116 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.data.model.GlassMode
+import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.glass.GlassOptics
+import dev.chrisbanes.haze.glass.GlassStyle
+import dev.chrisbanes.haze.glass.OpticalSizeValue
+import dev.chrisbanes.haze.glass.hazeGlass
 
 /**
- * Lightweight frosted-surface modifier replacing live GPU blur/refraction.
- *
- * Uses a ~92% opaque frosted surface (or slightly lighter Clear tint) with a crisp
- * thin gradient border and zero offscreen RenderEffect passes, ensuring consistent
- * 60–120fps scrolling on every Android device.
+ * Clear Liquid Glass surface powered by Haze 2.2.0:
+ * - Blurs only what is behind via [hazeGlass] with 6dp blur radius.
+ * - Edge refraction explicitly disabled (`refractionStrength = 0f`) to save battery.
+ * - ~40% surface tint (customizable via [tintAlpha]) + 1dp light edge highlight.
+ * - Falls back to a more opaque surface on Android < 12 or when [hazeState] is null.
  */
 @Composable
 fun Modifier.liquidGlass(
-    @Suppress("UNUSED_PARAMETER") hazeState: HazeState?,
-    shape: RoundedCornerShape = RoundedCornerShape(32.dp),
+    hazeState: HazeState?,
+    shape: Shape = RoundedCornerShape(JupitorxRadius.Sheet),
     overrideGlassMode: GlassMode? = null,
     onDarkSky: Boolean = false,
-    shadowElevation: Dp = 0.dp
+    shadowElevation: Dp = 4.dp,
+    tintAlpha: Float = 0.42f,
+    blurRadius: Dp = 6.dp
 ): Modifier {
     val colors = JupitorxTheme.colors
-    val mode = overrideGlassMode ?: JupitorxTheme.glassMode
+    val useRealHaze = hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-    val borderBrush = remember(onDarkSky, colors.isDark, colors.glassBorderTop, colors.glassBorderBottom) {
+    val borderBrush = remember(onDarkSky, colors.glassBorderTop, colors.glassBorderBottom) {
         if (onDarkSky) {
             Brush.verticalGradient(
                 listOf(
-                    Color.White.copy(alpha = 0.42f),
-                    Color.White.copy(alpha = 0.14f)
-                )
-            )
-        } else if (colors.isDark) {
-            Brush.verticalGradient(
-                listOf(
-                    Color.White.copy(alpha = 0.18f),
-                    Color.White.copy(alpha = 0.07f)
+                    Color.White.copy(alpha = 0.44f),
+                    Color.White.copy(alpha = 0.16f)
                 )
             )
         } else {
             Brush.verticalGradient(
-                listOf(
-                    Color(0xFF0C1636).copy(alpha = 0.09f),
-                    Color(0xFF0C1636).copy(alpha = 0.04f)
-                )
+                listOf(colors.glassBorderTop, colors.glassBorderBottom)
             )
         }
     }
 
-    val surfaceColor = remember(onDarkSky, mode, colors.glassTintClear, colors.glassTintFrosted) {
-        when {
-            onDarkSky && mode == GlassMode.CLEAR -> Color.White.copy(alpha = 0.14f)
-            onDarkSky && mode == GlassMode.FROSTED -> Color.White.copy(alpha = 0.20f)
-            mode == GlassMode.CLEAR -> colors.glassTintClear
-            else -> colors.glassTintFrosted
+    val tintColor = remember(
+        useRealHaze,
+        tintAlpha,
+        colors.isDark,
+        colors.glassFallback
+    ) {
+        if (useRealHaze) {
+            if (colors.isDark) {
+                Color(0xFF242D52).copy(alpha = tintAlpha.coerceIn(0.28f, 0.72f))
+            } else {
+                Color.White.copy(alpha = tintAlpha.coerceIn(0.28f, 0.72f))
+            }
+        } else {
+            colors.glassFallback
         }
-    }
-
-    val shadowColor = remember(colors.isDark) {
-        Color(0xFF0C1636).copy(alpha = if (colors.isDark) 0.36f else 0.12f)
     }
 
     val shadowMod = if (shadowElevation > 0.dp) {
         this.shadow(
             elevation = shadowElevation,
             shape = shape,
-            ambientColor = shadowColor,
-            spotColor = shadowColor,
+            ambientColor = colors.softShadow,
+            spotColor = colors.softShadow,
             clip = false
         )
     } else {
         this
     }
 
-    return shadowMod
-        .clip(shape)
-        .background(color = surfaceColor, shape = shape)
-        .border(width = 1.dp, brush = borderBrush, shape = shape)
+    val roundedShape = shape as? RoundedCornerShape ?: RoundedCornerShape(JupitorxRadius.Sheet)
+    val glassStyle = remember(colors.background, colors.glassFallback, tintColor, roundedShape, blurRadius) {
+        GlassStyle.clear.then {
+            shape(roundedShape)
+            backgroundColor(colors.background)
+            fallbackColor(colors.glassFallback)
+            tint(tintColor)
+            specularIntensity(0f)
+            ambientResponse(0f)
+            edgeShadow(Color.Transparent)
+            optics(
+                GlassOptics.clear.copy(
+                    refractionStrength = 0f,
+                    refractionHeightFraction = 0f,
+                    refractionDisplacement = 0.dp,
+                    blurRadius = OpticalSizeValue.Fixed(blurRadius),
+                    refractionFoldStrength = 0f,
+                    refractionDetailIntensity = 0f
+                )
+            )
+        }
+    }
+
+    return if (useRealHaze && hazeState != null) {
+        shadowMod
+            .clip(shape)
+            .hazeGlass(
+                input = HazeInput.Sources(hazeState),
+                style = glassStyle
+            )
+            .border(width = 1.dp, brush = borderBrush, shape = shape)
+    } else {
+        shadowMod
+            .clip(shape)
+            .background(color = tintColor, shape = shape)
+            .border(width = 1.dp, brush = borderBrush, shape = shape)
+    }
 }

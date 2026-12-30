@@ -24,9 +24,14 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -90,21 +95,25 @@ import com.example.ui.components.PickCollectionDialog
 import com.example.ui.components.RenameDocumentDialog
 import com.example.ui.components.rememberReducedMotion
 import com.example.ui.screens.DocumentReaderScreen
-import com.example.ui.screens.FavouritesScreen
 import com.example.ui.screens.FilesScreen
 import com.example.ui.screens.HomeScreen
-import com.example.ui.screens.PdfToolMode
-import com.example.ui.screens.PdfToolsSheet
+import com.example.ui.screens.LastCrashScreen
+import com.example.ui.screens.LaunchSplashScreen
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
-import com.example.ui.theme.InterFontFamily
+import com.example.ui.screens.WelcomeOnboardingScreen
+import com.example.ui.screens.pdftools.PdfToolType
+import com.example.ui.screens.pdftools.PdfToolsScreen
 import com.example.ui.theme.JupitorxTextStyles
 import com.example.ui.theme.JupitorxTheme
+import com.example.ui.theme.ManropeFontFamily
 import com.example.ui.theme.liquidGlass
 import com.example.viewmodel.MainViewModel
 import com.example.viewmodel.NavDirection
 import com.example.viewmodel.UiEvent
+import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -112,6 +121,7 @@ sealed interface AppOverlay {
     data object None : AppOverlay
     data object Search : AppOverlay
     data object Settings : AppOverlay
+    data object PdfTools : AppOverlay
     data class Reader(val documentId: Long) : AppOverlay
 }
 
@@ -120,17 +130,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val initialIncomingUri = extractIncomingDocumentUri(intent)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            splashScreen.setOnExitAnimationListener { splashView ->
-                val fadeOut = ObjectAnimator.ofFloat(splashView, View.ALPHA, 1f, 0f)
-                val scaleX = ObjectAnimator.ofFloat(splashView, View.SCALE_X, 1f, 1.08f)
-                val scaleY = ObjectAnimator.ofFloat(splashView, View.SCALE_Y, 1f, 1.08f)
-                AnimatorSet().apply {
-                    interpolator = DecelerateInterpolator()
-                    duration = 260L
-                    playTogether(fadeOut, scaleX, scaleY)
-                    doOnEnd { splashView.remove() }
-                    start()
+            if (initialIncomingUri != null) {
+                splashScreen.setOnExitAnimationListener { splashView -> splashView.remove() }
+            } else {
+                splashScreen.setOnExitAnimationListener { splashView ->
+                    val fadeOut = ObjectAnimator.ofFloat(splashView, View.ALPHA, 1f, 0f)
+                    val scaleX = ObjectAnimator.ofFloat(splashView, View.SCALE_X, 1f, 1.08f)
+                    val scaleY = ObjectAnimator.ofFloat(splashView, View.SCALE_Y, 1f, 1.08f)
+                    AnimatorSet().apply {
+                        interpolator = DecelerateInterpolator()
+                        duration = 260L
+                        playTogether(fadeOut, scaleX, scaleY)
+                        doOnEnd { splashView.remove() }
+                        start()
+                    }
                 }
             }
         }
@@ -138,7 +153,8 @@ class MainActivity : ComponentActivity() {
         requestMaxRefreshRate()
 
         val container = (application as JupitorxApplication).container
-        pendingIncomingUri.value = extractIncomingDocumentUri(intent)
+        pendingIncomingUri.value = initialIncomingUri
+        val initialCrashTrace = CrashReporter.readLastCrash(this)
 
         setContent {
             val viewModel: MainViewModel = viewModel(
@@ -151,23 +167,95 @@ class MainActivity : ComponentActivity() {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
             val incomingUri by pendingIncomingUri.collectAsStateWithLifecycle()
             val reducedMotion = rememberReducedMotion()
+            var lastCrashTrace by rememberSaveable { mutableStateOf(initialCrashTrace) }
+            var showLaunchSplash by rememberSaveable { mutableStateOf(initialIncomingUri == null) }
+            var openedViaExternalIntent by rememberSaveable { mutableStateOf(initialIncomingUri != null) }
 
             LaunchedEffect(incomingUri) {
                 incomingUri?.let { uri ->
+                    openedViaExternalIntent = true
+                    showLaunchSplash = false
+                    viewModel.completeOnboarding()
                     viewModel.importFileUri(uri, takePermission = false, openAfter = true)
                     pendingIncomingUri.value = null
+                }
+            }
+
+            // Wait for DataStore plus minimum splash reveal only on normal launcher starts
+            LaunchedEffect(uiState.isLoaded, reducedMotion, showLaunchSplash, openedViaExternalIntent) {
+                if (openedViaExternalIntent) {
+                    showLaunchSplash = false
+                } else if (showLaunchSplash && uiState.isLoaded) {
+                    delay(if (reducedMotion) 400L else 2200L)
+                    showLaunchSplash = false
                 }
             }
 
             CompositionLocalProvider(LocalReducedMotion provides reducedMotion) {
                 JupitorxTheme(
                     themeMode = uiState.preferences.themeMode,
-                    glassMode = uiState.preferences.glassMode
+                    glassMode = uiState.preferences.glassMode,
+                    reducedMotion = reducedMotion
                 ) {
-                    JupitorxAppRoot(
-                        viewModel = viewModel,
-                        uiState = uiState
-                    )
+                    val crash = lastCrashTrace
+                    if (crash != null) {
+                        LastCrashScreen(
+                            trace = crash,
+                            onClose = {
+                                CrashReporter.clearLastCrash(this@MainActivity)
+                                lastCrashTrace = null
+                            }
+                        )
+                    } else if (openedViaExternalIntent) {
+                        JupitorxAppRoot(
+                            viewModel = viewModel,
+                            uiState = uiState,
+                            isInstantExternalOpen = true
+                        )
+                    } else {
+                        val isSplashVisible = !uiState.isLoaded || showLaunchSplash
+                        AnimatedContent(
+                            targetState = isSplashVisible,
+                            transitionSpec = {
+                                val fadeSpec = if (reducedMotion) {
+                                    tween<Float>(durationMillis = 120)
+                                } else {
+                                    tween<Float>(durationMillis = 320)
+                                }
+                                fadeIn(fadeSpec) togetherWith
+                                    (fadeOut(fadeSpec) + scaleOut(fadeSpec, targetScale = 1.04f))
+                            },
+                            label = "launch_splash_transition"
+                        ) { showingSplash ->
+                            if (showingSplash) {
+                                LaunchSplashScreen()
+                            } else {
+                                val showWelcome = !uiState.preferences.hasCompletedOnboarding
+                                AnimatedContent(
+                                    targetState = showWelcome,
+                                    transitionSpec = {
+                                        val fadeSpec = Motion.navFloatTween(reducedMotion)
+                                        val springFloat = Motion.uiSpring<Float>(reducedMotion)
+                                        (fadeIn(fadeSpec) + scaleIn(springFloat, initialScale = 0.96f)) togetherWith
+                                            (fadeOut(fadeSpec) + scaleOut(springFloat, targetScale = 1.04f))
+                                    },
+                                    label = "welcome_to_app_transition"
+                                ) { shouldShowWelcome ->
+                                    if (shouldShowWelcome) {
+                                        WelcomeOnboardingScreen(
+                                            onComplete = viewModel::completeOnboarding
+                                        )
+                                    } else {
+                                        JupitorxAppRoot(
+                                            viewModel = viewModel,
+                                            uiState = uiState,
+                                            isInstantExternalOpen = false
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -225,7 +313,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun JupitorxAppRoot(
     viewModel: MainViewModel,
-    uiState: com.example.viewmodel.MainUiState
+    uiState: com.example.viewmodel.MainUiState,
+    isInstantExternalOpen: Boolean = false
 ) {
     // Persist active overlay across rotation & process death so users stay inside open documents
     var overlayKind by rememberSaveable { mutableStateOf("none") }
@@ -234,6 +323,7 @@ private fun JupitorxAppRoot(
         when (overlayKind) {
             "search" -> AppOverlay.Search
             "settings" -> AppOverlay.Settings
+            "pdf_tools" -> AppOverlay.PdfTools
             "reader" -> if (overlayDocId > 0L) AppOverlay.Reader(overlayDocId) else AppOverlay.None
             else -> AppOverlay.None
         }
@@ -248,11 +338,17 @@ private fun JupitorxAppRoot(
     var showCreateCollectionDialog by remember { mutableStateOf(false) }
     var pickCollectionDocIds by remember { mutableStateOf<List<Long>?>(null) }
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
-    var showPdfToolsSheet by remember { mutableStateOf(false) }
     var pdfToolsPreselectIds by remember { mutableStateOf<List<Long>>(emptyList()) }
-    var pdfToolsInitialMode by remember { mutableStateOf(PdfToolMode.MERGE) }
+    var pdfToolsEntryTool by remember { mutableStateOf<PdfToolType?>(null) }
+    var isToolsSubToolOpen by remember { mutableStateOf(false) }
     val reducedMotion = LocalReducedMotion.current
-    val launchProgress = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    val launchProgress = remember { Animatable(if (reducedMotion || isInstantExternalOpen) 1f else 0f) }
+
+    LaunchedEffect(uiState.selectedTab) {
+        if (uiState.selectedTab != MainTab.TOOLS) {
+            isToolsSubToolOpen = false
+        }
+    }
 
     val pushOverlay: (AppOverlay) -> Unit = { target ->
         overlayNavDirection = NavDirection.FORWARD
@@ -266,6 +362,7 @@ private fun JupitorxAppRoot(
                 viewModel.refreshStorageStats()
                 overlayKind = "settings"
             }
+            AppOverlay.PdfTools -> overlayKind = "pdf_tools"
             is AppOverlay.Reader -> {
                 overlayKind = "reader"
                 overlayDocId = target.documentId
@@ -283,8 +380,8 @@ private fun JupitorxAppRoot(
         viewModel.popTabBack()
     }
 
-    LaunchedEffect(Unit) {
-        if (reducedMotion) {
+    LaunchedEffect(isInstantExternalOpen, reducedMotion) {
+        if (reducedMotion || isInstantExternalOpen) {
             launchProgress.snapTo(1f)
         } else {
             launchProgress.animateTo(
@@ -299,36 +396,30 @@ private fun JupitorxAppRoot(
 
     val homeListState = rememberLazyListState()
     val filesListState = rememberLazyListState()
-    val favouritesListState = rememberLazyListState()
+    val toolsListState = rememberLazyListState()
 
-    // Status bar icon contrast: light over dark mode or the dark Jupiter header, dark on light screens
-    val density = LocalDensity.current
-    val view = LocalView.current
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val collapseThresholdPx = remember(density, statusBarTop) {
-        with(density) { (statusBarTop + 264.dp).toPx() * 0.62f * 0.72f }
-    }
-    val isHomeHeaderCollapsed by remember(collapseThresholdPx) {
-        derivedStateOf {
-            homeListState.firstVisibleItemIndex > 0 ||
-                homeListState.firstVisibleItemScrollOffset > collapseThresholdPx
-        }
-    }
+    val view = LocalView.current
+    var readerIsDarkBackdrop by remember { mutableStateOf<Boolean?>(null) }
     val isDarkTheme = when (uiState.preferences.themeMode) {
         com.example.data.model.ThemeMode.SYSTEM -> isSystemInDarkTheme()
         com.example.data.model.ThemeMode.LIGHT -> false
         com.example.data.model.ThemeMode.DARK -> true
     }
-    val isOverJupiterHeader = activeOverlay == AppOverlay.None &&
-        uiState.selectedTab == MainTab.HOME &&
-        !isHomeHeaderCollapsed
-    val useDarkStatusIcons = !isDarkTheme && !isOverJupiterHeader
+    val useDarkStatusIcons = when {
+        activeOverlay is AppOverlay.Reader && readerIsDarkBackdrop != null -> !readerIsDarkBackdrop!!
+        else -> !isDarkTheme
+    }
 
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).apply {
             isAppearanceLightStatusBars = useDarkStatusIcons
-            isAppearanceLightNavigationBars = !isDarkTheme
+            isAppearanceLightNavigationBars = if (activeOverlay is AppOverlay.Reader && readerIsDarkBackdrop != null) {
+                !readerIsDarkBackdrop!!
+            } else {
+                !isDarkTheme
+            }
         }
     }
 
@@ -360,6 +451,15 @@ private fun JupitorxAppRoot(
         }
     }
 
+    val pendingOpenDocId by viewModel.pendingOpenDocumentId.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingOpenDocId) {
+        val docId = pendingOpenDocId ?: return@LaunchedEffect
+        readerSharedCardKey = "doc_card_$docId"
+        overlayKind = "reader"
+        overlayDocId = docId
+        viewModel.consumePendingOpenDocument(docId)
+    }
+
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
             when (event) {
@@ -376,7 +476,7 @@ private fun JupitorxAppRoot(
     val currentListState = when (uiState.selectedTab) {
         MainTab.HOME -> homeListState
         MainTab.FILES -> filesListState
-        MainTab.FAVOURITES -> favouritesListState
+        MainTab.TOOLS -> toolsListState
     }
 
     var isTabBarCompact by remember { mutableStateOf(false) }
@@ -409,19 +509,34 @@ private fun JupitorxAppRoot(
         viewModel.onDocumentOpened(doc.id)
         pushOverlay(AppOverlay.Reader(doc.id))
     }
-    val openContinueDoc: (DocumentEntity) -> Unit = { doc ->
-        readerSharedCardKey = "doc_card_continue_${doc.id}"
-        viewModel.onDocumentOpened(doc.id)
-        pushOverlay(AppOverlay.Reader(doc.id))
-    }
 
     Scaffold(
         containerColor = Color.Transparent,
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = Modifier.padding(bottom = 96.dp)
-            )
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 96.dp)
+            ) { data ->
+                Box(
+                    modifier = Modifier
+                        .liquidGlass(
+                            hazeState = hazeState,
+                            shape = CircleShape,
+                            shadowElevation = 6.dp,
+                            tintAlpha = 0.50f,
+                            blurRadius = 6.dp
+                        )
+                        .padding(horizontal = 18.dp, vertical = 11.dp)
+                ) {
+                    Text(
+                        text = data.visuals.message,
+                        fontFamily = ManropeFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        color = JupitorxTheme.colors.textPrimary
+                    )
+                }
+            }
         }
     ) { _ ->
         Box(
@@ -440,20 +555,47 @@ private fun JupitorxAppRoot(
                     targetState = activeOverlay,
                     transitionSpec = {
                         val isForward = overlayNavDirection == NavDirection.FORWARD
+                        val isReaderTransition = targetState is AppOverlay.Reader || initialState is AppOverlay.Reader
+                        if (isInstantExternalOpen && isReaderTransition && isForward) {
+                            return@AnimatedContent (androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None).apply {
+                                targetContentZIndex = 1f
+                            }
+                        }
+                        val springOffset = Motion.uiSpring<androidx.compose.ui.unit.IntOffset>(reducedMotion)
+                        val springFloat = Motion.uiSpring<Float>(reducedMotion)
                         val offsetSpec = Motion.navOffsetTween(reducedMotion)
                         val alphaSpec = Motion.navFloatTween(reducedMotion)
-                        val transform = if (isForward) {
-                            // Forward push: incoming entire page slides RIGHT -> LEFT
-                            (slideInHorizontally(offsetSpec) { it } +
-                                fadeIn(alphaSpec, initialAlpha = 0.92f)) togetherWith
-                                (slideOutHorizontally(offsetSpec) { -it / 4 } +
-                                    fadeOut(alphaSpec, targetAlpha = 0.85f))
-                        } else {
-                            // Backward pop: incoming previous page slides LEFT -> RIGHT
-                            (slideInHorizontally(offsetSpec) { -it / 4 } +
-                                fadeIn(alphaSpec, initialAlpha = 0.85f)) togetherWith
-                                (slideOutHorizontally(offsetSpec) { it } +
-                                    fadeOut(alphaSpec, targetAlpha = 0.92f))
+                        val transform = when {
+                            isReaderTransition && isForward -> {
+                                // Expand smoothly from the tapped document card using scale, alpha & subtle lift
+                                (scaleIn(springFloat, initialScale = 0.93f) +
+                                    slideInVertically(springOffset) { it / 20 } +
+                                    fadeIn(Motion.fastSpring(reducedMotion))) togetherWith
+                                    (scaleOut(springFloat, targetScale = 0.97f) +
+                                        fadeOut(alphaSpec, targetAlpha = 0.88f))
+                            }
+                            isReaderTransition && !isForward -> {
+                                // Collapse gently back into the library
+                                (scaleIn(springFloat, initialScale = 0.97f) +
+                                    fadeIn(alphaSpec, initialAlpha = 0.88f)) togetherWith
+                                    (scaleOut(springFloat, targetScale = 0.93f) +
+                                        slideOutVertically(springOffset) { it / 20 } +
+                                        fadeOut(Motion.fastSpring(reducedMotion)))
+                            }
+                            isForward -> {
+                                // Forward push: incoming page slides RIGHT -> LEFT
+                                (slideInHorizontally(offsetSpec) { it } +
+                                    fadeIn(alphaSpec, initialAlpha = 0.92f)) togetherWith
+                                    (slideOutHorizontally(offsetSpec) { -it / 4 } +
+                                        fadeOut(alphaSpec, targetAlpha = 0.85f))
+                            }
+                            else -> {
+                                // Backward pop: incoming previous page slides LEFT -> RIGHT
+                                (slideInHorizontally(offsetSpec) { -it / 4 } +
+                                    fadeIn(alphaSpec, initialAlpha = 0.85f)) togetherWith
+                                    (slideOutHorizontally(offsetSpec) { it } +
+                                        fadeOut(alphaSpec, targetAlpha = 0.92f))
+                            }
                         }
                         transform.apply {
                             targetContentZIndex = if (isForward) 1f else 0f
@@ -468,6 +610,9 @@ private fun JupitorxAppRoot(
                                 // Bottom navigation bar sits outside this container and stays 100% fixed.
                                 AnimatedContent(
                                     targetState = uiState.selectedTab,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .hazeSource(state = hazeState),
                                     transitionSpec = {
                                         val isForward = uiState.tabNavDirection == NavDirection.FORWARD
                                         val offsetSpec = Motion.navOffsetTween(reducedMotion)
@@ -491,15 +636,13 @@ private fun JupitorxAppRoot(
                                         MainTab.HOME -> {
                                             HomeScreen(
                                                 recentDocuments = uiState.filteredHomeDocuments,
-                                                continueReading = uiState.continueReading,
+                                                allDocuments = uiState.allDocuments,
                                                 activeFilter = uiState.homeFilter,
                                                 isLoaded = uiState.isLoaded,
-                                                skyAnimationEnabled = uiState.preferences.skyAnimationEnabled,
                                                 shouldAnimateEntrance = !viewModel.hasPlayedHomeEntrance,
                                                 onEntrancePlayed = { viewModel.hasPlayedHomeEntrance = true },
                                                 onFilterSelected = viewModel::setHomeFilter,
                                                 onDocumentClick = openDoc,
-                                                onContinueClick = openContinueDoc,
                                                 onDocumentMoreClick = { sheetDocument = it },
                                                 onSeeAllClick = viewModel::openSeeAllFiles,
                                                 onOpenFileClick = openSafFile,
@@ -513,14 +656,17 @@ private fun JupitorxAppRoot(
                                         MainTab.FILES -> {
                                             FilesScreen(
                                                 documents = uiState.filteredFilesDocuments,
+                                                allDocuments = uiState.allDocuments,
                                                 folders = uiState.folders,
                                                 selectedFolderId = uiState.selectedFolderId,
                                                 activeFilter = uiState.filesFilter,
+                                                isFavouritesOnly = uiState.filesFavouritesOnly,
                                                 sortOption = uiState.preferences.sortOption,
                                                 viewMode = uiState.preferences.viewMode,
                                                 onSelectFolder = viewModel::selectFolder,
                                                 onRemoveFolder = viewModel::removeFolder,
                                                 onFilterSelected = viewModel::setFilesFilter,
+                                                onFavouritesSelected = viewModel::setFilesFavouritesOnly,
                                                 onSortSelected = viewModel::setSortOption,
                                                 onToggleViewMode = viewModel::toggleViewMode,
                                                 onOpenFileClick = openSafFile,
@@ -536,31 +682,40 @@ private fun JupitorxAppRoot(
                                                 selectedCollectionId = uiState.selectedCollectionId,
                                                 sortDirection = uiState.preferences.sortDirection,
                                                 selectedDocumentIds = uiState.selectedDocumentIds,
+                                                isLoaded = uiState.isLoaded,
                                                 isSyncingFolders = uiState.isSyncingFolders,
                                                 onSelectCollection = viewModel::selectCollection,
                                                 onCreateCollectionClick = { showCreateCollectionDialog = true },
                                                 onDeleteCollection = viewModel::deleteCollection,
                                                 onResyncFolders = viewModel::resyncFolders,
                                                 onToggleSortDirection = viewModel::toggleSortDirection,
-                                                onOpenPdfTools = {
-                                                    pdfToolsPreselectIds = emptyList()
-                                                    pdfToolsInitialMode = PdfToolMode.MERGE
-                                                    showPdfToolsSheet = true
-                                                },
                                                 onDocumentLongClick = { doc -> viewModel.toggleDocumentSelection(doc.id) }
                                             )
                                         }
-                                        MainTab.FAVOURITES -> {
-                                            FavouritesScreen(
-                                                favourites = uiState.favouriteDocuments,
-                                                onDocumentClick = openDoc,
-                                                onDocumentMoreClick = { sheetDocument = it },
-                                                onOpenFileClick = openSafFile,
+                                        MainTab.TOOLS -> {
+                                            val pdfs = remember(uiState.allDocuments) {
+                                                uiState.allDocuments.filter { it.documentType == DocumentType.PDF }
+                                            }
+                                            PdfToolsScreen(
+                                                availablePdfs = pdfs,
+                                                initialTool = null,
+                                                preselectedPdfIds = emptyList(),
+                                                isRootTab = true,
                                                 onSettingsClick = { pushOverlay(AppOverlay.Settings) },
-                                                listState = favouritesListState,
-                                                hazeState = hazeState,
-                                                sharedTransitionScope = this@SharedTransitionLayout,
-                                                animatedVisibilityScope = this@AnimatedContent
+                                                onSubToolActiveChange = { isToolsSubToolOpen = it },
+                                                onOpenGeneratedPdf = { output ->
+                                                    viewModel.registerAndOpenGeneratedPdf(output.file, output.pageCount)
+                                                },
+                                                onRegisterGeneratedPdf = { output ->
+                                                    viewModel.registerGeneratedPdfSilently(output.file, output.pageCount)
+                                                },
+                                                onShareFile = { output ->
+                                                    viewModel.shareLocalPdf(output.file)
+                                                },
+                                                onOpenExistingPdf = { uri ->
+                                                    viewModel.importFileUri(uri, takePermission = false, openAfter = true)
+                                                },
+                                                onBack = { viewModel.selectTab(MainTab.HOME) }
                                             )
                                         }
                                     }
@@ -568,7 +723,7 @@ private fun JupitorxAppRoot(
 
                                 if (uiState.selectedDocumentIds.isNotEmpty()) {
                                     val selectedPdfs = uiState.allDocuments.filter {
-                                        it.id in uiState.selectedDocumentIds && it.documentType == DocumentType.PDF && !it.isSample
+                                        it.id in uiState.selectedDocumentIds && it.documentType == DocumentType.PDF
                                     }
                                     BatchSelectionBar(
                                         selectedCount = uiState.selectedDocumentIds.size,
@@ -582,14 +737,14 @@ private fun JupitorxAppRoot(
                                         },
                                         onMergePdfs = {
                                             pdfToolsPreselectIds = selectedPdfs.map { it.id }
-                                            pdfToolsInitialMode = PdfToolMode.MERGE
+                                            pdfToolsEntryTool = PdfToolType.MERGE
                                             viewModel.clearSelection()
-                                            showPdfToolsSheet = true
+                                            pushOverlay(AppOverlay.PdfTools)
                                         },
                                         onDeleteSelected = { showBatchDeleteConfirm = true },
                                         modifier = Modifier.align(Alignment.BottomCenter)
                                     )
-                                } else {
+                                } else if (!(uiState.selectedTab == MainTab.TOOLS && isToolsSubToolOpen)) {
                                     FloatingGlassTabBar(
                                         selectedTab = uiState.selectedTab,
                                         onTabSelected = { tab ->
@@ -610,6 +765,7 @@ private fun JupitorxAppRoot(
                                 query = uiState.searchQuery,
                                 activeFilter = uiState.searchFilter,
                                 results = uiState.searchResults,
+                                allDocuments = uiState.allDocuments,
                                 recentSearches = uiState.recentSearches,
                                 onQueryChange = viewModel::setSearchQuery,
                                 onSubmitSearch = viewModel::submitSearch,
@@ -627,20 +783,41 @@ private fun JupitorxAppRoot(
                         AppOverlay.Settings -> {
                             SettingsScreen(
                                 themeMode = uiState.preferences.themeMode,
-                                skyAnimationEnabled = uiState.preferences.skyAnimationEnabled,
-                                glassMode = uiState.preferences.glassMode,
                                 totalDocuments = uiState.allDocuments.size,
                                 folderCount = uiState.folders.size,
-                                hasSamples = uiState.allDocuments.any { it.isSample },
                                 storageStats = uiState.storageStats,
                                 onThemeModeChange = viewModel::setThemeMode,
-                                onSkyAnimationChange = viewModel::setSkyAnimationEnabled,
-                                onGlassModeChange = viewModel::setGlassMode,
                                 onClearTempCache = viewModel::clearTempCache,
                                 onCleanOrphanedCopies = viewModel::cleanOrphanedCopies,
-                                onRestoreSamples = viewModel::restoreSampleDocuments,
-                                onRemoveSamples = viewModel::removeSampleDocuments,
                                 onBack = popOverlay
+                            )
+                        }
+
+                        AppOverlay.PdfTools -> {
+                            val pdfs = remember(uiState.allDocuments) {
+                                uiState.allDocuments.filter { it.documentType == DocumentType.PDF }
+                            }
+                            PdfToolsScreen(
+                                availablePdfs = pdfs,
+                                initialTool = pdfToolsEntryTool,
+                                preselectedPdfIds = pdfToolsPreselectIds,
+                                onOpenGeneratedPdf = { output ->
+                                    viewModel.registerAndOpenGeneratedPdf(output.file, output.pageCount)
+                                },
+                                onRegisterGeneratedPdf = { output ->
+                                    viewModel.registerGeneratedPdfSilently(output.file, output.pageCount)
+                                },
+                                onShareFile = { output ->
+                                    viewModel.shareLocalPdf(output.file)
+                                },
+                                onOpenExistingPdf = { uri ->
+                                    viewModel.importFileUri(uri, takePermission = false, openAfter = true)
+                                },
+                                onBack = {
+                                    pdfToolsEntryTool = null
+                                    pdfToolsPreselectIds = emptyList()
+                                    popOverlay()
+                                }
                             )
                         }
 
@@ -678,7 +855,18 @@ private fun JupitorxAppRoot(
                                     onKeepScreenOnChange = viewModel::setKeepScreenOn,
                                     onToggleBookmark = { page -> viewModel.toggleBookmarkForPage(doc.id, page) },
                                     onSaveBookmarkNote = { page, note -> viewModel.addOrUpdateBookmark(doc.id, page, note) },
-                                    onDeleteBookmark = viewModel::deleteBookmark
+                                    onDeleteBookmark = viewModel::deleteBookmark,
+                                    onBackdropDarknessChange = { isDark -> readerIsDarkBackdrop = isDark },
+                                    onRegisterEditedPdf = { output ->
+                                        viewModel.registerGeneratedPdfSilently(output.file, output.pageCount)
+                                    },
+                                    onOpenEditedPdf = { output ->
+                                        viewModel.registerAndOpenGeneratedPdf(output.file, output.pageCount)
+                                    },
+                                    onShareEditedPdf = { file ->
+                                        viewModel.shareLocalPdf(file)
+                                    },
+                                    instantOpen = isInstantExternalOpen
                                 )
                             } else if (uiState.isLoaded) {
                                 LaunchedEffect(Unit) { popOverlay() }
@@ -694,19 +882,26 @@ private fun JupitorxAppRoot(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = statusBarTop + 12.dp)
-                        .liquidGlass(hazeState = hazeState, shape = CircleShape, shadowElevation = 8.dp)
+                        .liquidGlass(
+                            hazeState = hazeState,
+                            shape = CircleShape,
+                            shadowElevation = 6.dp,
+                            tintAlpha = 0.48f,
+                            blurRadius = 6.dp
+                        )
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     CircularProgressIndicator(
                         strokeWidth = 2.dp,
+                        color = JupitorxTheme.colors.accent,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = "Saving offline copy…",
-                        fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.Medium,
+                        fontFamily = ManropeFontFamily,
+                        fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
                         color = JupitorxTheme.colors.textPrimary
                     )
@@ -716,6 +911,7 @@ private fun JupitorxAppRoot(
             sheetDocument?.let { doc ->
                 DocumentActionsSheet(
                     document = doc,
+                    hazeState = hazeState,
                     onDismiss = { sheetDocument = null },
                     onToggleFavourite = { viewModel.toggleFavourite(doc) },
                     onRenameRequest = { renameDocument = doc },
@@ -814,24 +1010,9 @@ private fun JupitorxAppRoot(
                                 viewModel.deleteSelectedDocuments()
                             }
                         ) {
-                            Text("Remove", color = Color(0xFFE5484D))
+                            Text("Remove", color = JupitorxTheme.colors.danger)
                         }
                     }
-                )
-            }
-
-            if (showPdfToolsSheet) {
-                val pdfs = remember(uiState.allDocuments) {
-                    uiState.allDocuments.filter { it.documentType == DocumentType.PDF }
-                }
-                PdfToolsSheet(
-                    availablePdfs = pdfs,
-                    initialMode = pdfToolsInitialMode,
-                    preselectedPdfIds = pdfToolsPreselectIds,
-                    onPdfGenerated = { file, pages ->
-                        viewModel.registerAndOpenGeneratedPdf(file, pages)
-                    },
-                    onDismiss = { showPdfToolsSheet = false }
                 )
             }
         }

@@ -29,7 +29,6 @@
     <string name="section_added_folders">Added folders</string>
     <string name="section_all_documents">All documents</string>
     <string name="section_recent_searches">Recent searches</string>
-    <string name="sample_badge">Sample</string>
     <string name="empty_home_title">Your reading desk is quiet</string>
     <string name="empty_home_body">Open a PDF, Word, Excel, image, or text document to read offline in crystal clarity.</string>
     <string name="empty_favourites_title">No favourites yet</string>

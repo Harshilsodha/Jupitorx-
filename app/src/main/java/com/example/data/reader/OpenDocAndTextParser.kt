@@ -17,15 +17,23 @@ object OpenDocAndTextParser {
     // ODT (OpenDocument Text)
     // =========================================================================================
 
-    fun parseOdt(bytes: ByteArray, isDark: Boolean): ParsedDocument.RichHtmlDocument {
-        val entries = OfficeXmlParser.readZipEntries(bytes)
+    fun parseOdt(
+        bytes: ByteArray,
+        isDark: Boolean,
+        useDarkPaper: Boolean = isDark
+    ): ParsedDocument.RichHtmlDocument {
+        val entries = ZipXmlUtils.readZipEntries(bytes)
         val contentXml = entries["content.xml"]
             ?: return ParsedDocument.RichHtmlDocument(
-                buildBaseDocumentHtml("<div class=\"doc-page\"><p>Unable to read OpenDocument text content.</p></div>", isDark),
+                buildBaseDocumentHtml(
+                    A4Paginator.wrapA4Page("<p>Unable to read OpenDocument text content.</p>", 1, 1),
+                    isDark = isDark,
+                    useDarkPaper = useDarkPaper
+                ),
                 totalPages = 1
             )
 
-        val body = StringBuilder()
+        val blocks = mutableListOf<A4Paginator.Block>()
         runCatching {
             val p = newParser(contentXml)
             var event = p.eventType
@@ -37,6 +45,22 @@ object OpenDocAndTextParser {
             var inListItem = false
             var headingLevel = 0
             val pBuf = StringBuilder()
+            val pPlain = StringBuilder()
+            var pImages = 0
+            var pBreaks = 0
+
+            val tableRows = mutableListOf<A4Paginator.TableRow>()
+            var currentRowCells = StringBuilder()
+            var currentRowPlainLen = 0
+            var currentRowCols = 0
+            var currentRowImages = 0
+            var currentRowBreaks = 0
+            var maxTableCols = 1
+            val cellBuf = StringBuilder()
+            var cellPlainLen = 0
+            var cellImages = 0
+            var cellBreaks = 0
+            var cellSpan = 1
 
             while (event != XmlPullParser.END_DOCUMENT) {
                 val tag = p.localNameCompat()
@@ -44,84 +68,174 @@ object OpenDocAndTextParser {
                     XmlPullParser.START_TAG -> when (tag) {
                         "text" -> inBodyText = true
                         "table" -> if (inBodyText) {
-                            if (inList) { body.append("</ul>"); inList = false }
                             inTable = true
-                            body.append("<div class=\"table-wrap\"><table>")
+                            tableRows.clear()
+                            maxTableCols = 1
                         }
                         "table-row" -> if (inTable) {
                             inRow = true
-                            body.append("<tr>")
+                            currentRowCells = StringBuilder()
+                            currentRowPlainLen = 0
+                            currentRowCols = 0
+                            currentRowImages = 0
+                            currentRowBreaks = 0
                         }
                         "table-cell" -> if (inRow) {
                             inCell = true
-                            val span = p.attr("number-columns-spanned")?.toIntOrNull()?.coerceIn(1, 20) ?: 1
-                            val attr = if (span > 1) " colspan=\"$span\"" else ""
-                            body.append("<td$attr>")
+                            cellSpan = p.attr("number-columns-spanned")?.toIntOrNull()?.coerceIn(1, 20) ?: 1
+                            cellBuf.setLength(0)
+                            cellPlainLen = 0
+                            cellImages = 0
+                            cellBreaks = 0
                         }
                         "list" -> if (inBodyText && !inTable) {
                             inList = true
-                            body.append("<ul>")
                         }
                         "list-item" -> if (inList) inListItem = true
                         "h" -> if (inBodyText) {
                             headingLevel = p.attr("outline-level")?.toIntOrNull()?.coerceIn(1, 6) ?: 2
                             pBuf.setLength(0)
+                            pPlain.setLength(0)
+                            pImages = 0
+                            pBreaks = 0
                         }
                         "p" -> if (inBodyText) {
                             headingLevel = 0
                             pBuf.setLength(0)
+                            pPlain.setLength(0)
+                            pImages = 0
+                            pBreaks = 0
                         }
-                        "tab" -> pBuf.append("    ")
-                        "line-break" -> pBuf.append("<br/>")
-                        "s" -> pBuf.append(" ")
+                        "tab" -> {
+                            pBuf.append("    ")
+                            pPlain.append("    ")
+                        }
+                        "line-break" -> {
+                            pBuf.append("<br/>")
+                            pBreaks++
+                        }
+                        "s" -> {
+                            pBuf.append(" ")
+                            pPlain.append(" ")
+                        }
                         "image" -> if (inBodyText) {
                             val href = p.attr("href")?.replace('\\', '/')
                             val imgBytes = href?.let { entries[it] }
                             if (href != null && imgBytes != null) {
-                                pBuf.append("<img src=\"${OfficeXmlParser.imageDataUri(href, imgBytes)}\" alt=\"Image\" />")
+                                pBuf.append("<img src=\"${ZipXmlUtils.imageDataUri(href, imgBytes)}\" alt=\"Image\" />")
+                                pImages++
                             }
                         }
                     }
                     XmlPullParser.TEXT -> if (inBodyText) {
                         val txt = p.text.orEmpty()
-                        if (txt.isNotEmpty()) pBuf.append(txt.escapeHtml())
+                        if (txt.isNotEmpty()) {
+                            pBuf.append(txt.escapeHtml())
+                            pPlain.append(txt)
+                        }
                     }
                     XmlPullParser.END_TAG -> when (tag) {
                         "h" -> if (inBodyText) {
                             val content = pBuf.toString().trim()
                             if (content.isNotEmpty()) {
-                                body.append("<h$headingLevel>$content</h$headingLevel>")
+                                val lvl = headingLevel.coerceIn(1, 6)
+                                val defaultPt = when (lvl) {
+                                    1 -> 18f
+                                    2 -> 14.5f
+                                    3 -> 12.5f
+                                    else -> 11.5f
+                                }
+                                blocks.add(
+                                    A4Paginator.Block.Heading(
+                                        html = "<h$lvl>$content</h$lvl>",
+                                        level = lvl,
+                                        plainText = pPlain.toString().trim(),
+                                        fontSizePt = defaultPt
+                                    )
+                                )
                             }
                             pBuf.setLength(0)
+                            pPlain.setLength(0)
+                            pImages = 0
+                            pBreaks = 0
                             headingLevel = 0
                         }
                         "p" -> if (inBodyText) {
                             val content = pBuf.toString().trim()
+                            val plain = pPlain.toString().trim()
                             if (content.isNotEmpty()) {
                                 when {
-                                    inCell -> body.append(content).append("<br/>")
-                                    inListItem -> body.append("<li>$content</li>")
-                                    else -> body.append("<p>$content</p>")
+                                    inCell -> {
+                                        if (cellBuf.isNotEmpty()) {
+                                            cellBuf.append("<br/>")
+                                            cellBreaks++
+                                        }
+                                        cellBuf.append(content)
+                                        cellPlainLen += plain.length
+                                        cellImages += pImages
+                                        cellBreaks += pBreaks
+                                    }
+                                    inListItem -> blocks.add(
+                                        A4Paginator.Block.ListItem(
+                                            listTag = "ul",
+                                            html = "<li>$content</li>",
+                                            plainText = plain,
+                                            lineBreaks = pBreaks,
+                                            imageCount = pImages
+                                        )
+                                    )
+                                    else -> blocks.add(
+                                        A4Paginator.Block.Paragraph(
+                                            html = "<p>$content</p>",
+                                            plainText = plain,
+                                            lineBreaks = pBreaks,
+                                            imageCount = pImages
+                                        )
+                                    )
                                 }
                             }
                             pBuf.setLength(0)
+                            pPlain.setLength(0)
+                            pImages = 0
+                            pBreaks = 0
                         }
                         "list-item" -> inListItem = false
-                        "list" -> if (inList) {
-                            body.append("</ul>")
-                            inList = false
-                        }
+                        "list" -> inList = false
                         "table-cell" -> if (inCell) {
-                            if (body.endsWith("<br/>")) body.setLength(body.length - 5)
-                            body.append("</td>")
+                            val isHeader = tableRows.isEmpty()
+                            val cellTag = if (isHeader) "th" else "td"
+                            val attr = if (cellSpan > 1) " colspan=\"$cellSpan\"" else ""
+                            currentRowCells.append("<$cellTag$attr>")
+                                .append(cellBuf.toString().ifBlank { "&nbsp;" })
+                                .append("</$cellTag>")
+                            currentRowPlainLen += cellPlainLen
+                            currentRowCols += cellSpan
+                            currentRowImages += cellImages
+                            if (cellBreaks > currentRowBreaks) currentRowBreaks = cellBreaks
                             inCell = false
                         }
                         "table-row" -> if (inRow) {
-                            body.append("</tr>")
+                            if (currentRowCells.isNotEmpty()) {
+                                val isHeader = tableRows.isEmpty()
+                                val trClass = if (isHeader) " class=\"header-row\"" else ""
+                                tableRows.add(
+                                    A4Paginator.TableRow(
+                                        html = "<tr$trClass>$currentRowCells</tr>",
+                                        plainTextLength = currentRowPlainLen,
+                                        isHeader = isHeader,
+                                        imageCount = currentRowImages,
+                                        lineBreaks = currentRowBreaks
+                                    )
+                                )
+                                if (currentRowCols > maxTableCols) maxTableCols = currentRowCols
+                            }
                             inRow = false
                         }
                         "table" -> if (inTable) {
-                            body.append("</table></div>")
+                            if (tableRows.isNotEmpty()) {
+                                blocks.add(A4Paginator.Block.Table(tableRows.toList(), maxTableCols))
+                                tableRows.clear()
+                            }
                             inTable = false
                         }
                         "text" -> inBodyText = false
@@ -131,20 +245,36 @@ object OpenDocAndTextParser {
             }
         }
 
-        val contentHtml = if (body.isBlank()) "<p>(Empty OpenDocument file)</p>" else body.toString()
-        val html = buildBaseDocumentHtml("<div class=\"doc-page\">$contentHtml</div>", isDark)
-        return ParsedDocument.RichHtmlDocument(html = html, totalPages = 1)
+        if (blocks.isEmpty()) {
+            blocks.add(A4Paginator.Block.Paragraph("<p>(Empty OpenDocument file)</p>", "(Empty OpenDocument file)"))
+        }
+        val pages = A4Paginator.paginate(blocks)
+        val html = buildBaseDocumentHtml(
+            pages.joinToString("\n"),
+            isDark = isDark,
+            useDarkPaper = useDarkPaper
+        )
+        return ParsedDocument.RichHtmlDocument(html = html, totalPages = pages.size)
     }
 
     // =========================================================================================
     // ODS (OpenDocument Spreadsheet)
     // =========================================================================================
 
-    fun parseOds(bytes: ByteArray, isDark: Boolean): ParsedDocument.RichHtmlDocument {
-        val entries = OfficeXmlParser.readZipEntries(bytes, keepMedia = false)
+    fun parseOds(
+        bytes: ByteArray,
+        isDark: Boolean,
+        useDarkPaper: Boolean = isDark
+    ): ParsedDocument.RichHtmlDocument {
+        val entries = ZipXmlUtils.readZipEntries(bytes, keepMedia = false)
         val contentXml = entries["content.xml"]
             ?: return ParsedDocument.RichHtmlDocument(
-                buildBaseDocumentHtml("<div class=\"doc-page\"><p>Unable to read spreadsheet content.</p></div>", isDark, isWideTable = true),
+                buildBaseDocumentHtml(
+                    "<div class=\"doc-page\"><p>Unable to read spreadsheet content.</p></div>",
+                    isDark = isDark,
+                    isWideTable = true,
+                    useDarkPaper = useDarkPaper
+                ),
                 totalPages = 1,
                 isWideTable = true
             )
@@ -206,7 +336,12 @@ object OpenDocAndTextParser {
 
         if (sheets.isEmpty()) {
             return ParsedDocument.RichHtmlDocument(
-                buildBaseDocumentHtml("<div class=\"doc-page\"><p>(Empty spreadsheet)</p></div>", isDark, isWideTable = true),
+                buildBaseDocumentHtml(
+                    "<div class=\"doc-page\"><p>(Empty spreadsheet)</p></div>",
+                    isDark = isDark,
+                    isWideTable = true,
+                    useDarkPaper = useDarkPaper
+                ),
                 totalPages = 1,
                 isWideTable = true
             )
@@ -217,12 +352,17 @@ object OpenDocAndTextParser {
             body.append("<div class=\"doc-page\">")
             body.append("<div class=\"sheet-title\"><span>${name.escapeHtml()}</span><span>Sheet ${idx + 1} of ${sheets.size}</span></div>")
             if (rows.isEmpty()) body.append("<p>(Empty sheet)</p>")
-            else body.append(OfficeXmlParser.renderGridTableHtml(rows))
+            else body.append(ZipXmlUtils.renderGridTableHtml(rows))
             body.append("</div>")
         }
 
         return ParsedDocument.RichHtmlDocument(
-            html = buildBaseDocumentHtml(body.toString(), isDark, isWideTable = true),
+            html = buildBaseDocumentHtml(
+                body.toString(),
+                isDark = isDark,
+                isWideTable = true,
+                useDarkPaper = useDarkPaper
+            ),
             totalPages = sheets.size,
             isWideTable = true
         )
@@ -232,11 +372,20 @@ object OpenDocAndTextParser {
     // ODP (OpenDocument Presentation)
     // =========================================================================================
 
-    fun parseOdp(bytes: ByteArray, isDark: Boolean): ParsedDocument.RichHtmlDocument {
-        val entries = OfficeXmlParser.readZipEntries(bytes)
+    fun parseOdp(
+        bytes: ByteArray,
+        isDark: Boolean,
+        useDarkPaper: Boolean = isDark
+    ): ParsedDocument.RichHtmlDocument {
+        val entries = ZipXmlUtils.readZipEntries(bytes)
         val contentXml = entries["content.xml"]
             ?: return ParsedDocument.RichHtmlDocument(
-                buildBaseDocumentHtml("<div class=\"doc-page\"><p>Unable to read presentation content.</p></div>", isDark, isSlideLayout = true),
+                buildBaseDocumentHtml(
+                    "<div class=\"doc-page\"><p>Unable to read presentation content.</p></div>",
+                    isDark = isDark,
+                    isSlideLayout = true,
+                    useDarkPaper = useDarkPaper
+                ),
                 totalPages = 1,
                 isFixedSlideLayout = true
             )
@@ -268,7 +417,7 @@ object OpenDocAndTextParser {
                             val href = p.attr("href")?.replace('\\', '/')
                             val imgBytes = href?.let { entries[it] }
                             if (href != null && imgBytes != null) {
-                                slideBuf.append("<img src=\"${OfficeXmlParser.imageDataUri(href, imgBytes)}\" alt=\"Slide image\" />")
+                                slideBuf.append("<img src=\"${ZipXmlUtils.imageDataUri(href, imgBytes)}\" alt=\"Slide image\" />")
                             }
                         }
                     }
@@ -305,7 +454,12 @@ object OpenDocAndTextParser {
         }.joinToString("\n")
 
         return ParsedDocument.RichHtmlDocument(
-            html = buildBaseDocumentHtml(body, isDark, isSlideLayout = true),
+            html = buildBaseDocumentHtml(
+                body,
+                isDark = isDark,
+                isSlideLayout = true,
+                useDarkPaper = useDarkPaper
+            ),
             totalPages = slides.size,
             isFixedSlideLayout = true
         )
@@ -315,7 +469,12 @@ object OpenDocAndTextParser {
     // CSV / TSV PARSER (RFC 4180 aware)
     // =========================================================================================
 
-    fun parseCsv(bytes: ByteArray, fileName: String, isDark: Boolean): ParsedDocument.RichHtmlDocument {
+    fun parseCsv(
+        bytes: ByteArray,
+        fileName: String,
+        isDark: Boolean,
+        useDarkPaper: Boolean = isDark
+    ): ParsedDocument.RichHtmlDocument {
         val text = decodeTextSmart(bytes)
         val delimiter = when {
             fileName.endsWith(".tsv", true) -> '\t'
@@ -323,11 +482,16 @@ object OpenDocAndTextParser {
         }
         val rows = parseDelimitedRows(text, delimiter, maxRows = 450, maxCols = 40)
         val truncated = text.count { it == '\n' } > 450
-        val tableHtml = OfficeXmlParser.renderGridTableHtml(rows, truncated)
+        val tableHtml = ZipXmlUtils.renderGridTableHtml(rows, truncated)
         val title = fileName.escapeHtml()
         val body = "<div class=\"doc-page\"><div class=\"sheet-title\"><span>$title</span><span>${rows.size} rows</span></div>$tableHtml</div>"
         return ParsedDocument.RichHtmlDocument(
-            html = buildBaseDocumentHtml(body, isDark, isWideTable = true),
+            html = buildBaseDocumentHtml(
+                body,
+                isDark = isDark,
+                isWideTable = true,
+                useDarkPaper = useDarkPaper
+            ),
             totalPages = 1,
             isWideTable = true
         )
@@ -412,12 +576,17 @@ object OpenDocAndTextParser {
         var ucSkip: Int = 1
     )
 
-    fun parseRtf(bytes: ByteArray, isDark: Boolean): ParsedDocument.RichHtmlDocument {
+    fun parseRtf(
+        bytes: ByteArray,
+        isDark: Boolean,
+        useDarkPaper: Boolean = isDark
+    ): ParsedDocument.RichHtmlDocument {
         val raw = String(bytes, Charsets.ISO_8859_1)
         val stack = ArrayDeque<RtfState>()
         var state = RtfState()
-        val out = StringBuilder()
+        val blocks = mutableListOf<A4Paginator.Block>()
         var pendingPara = StringBuilder()
+        var pendingPlain = StringBuilder()
         var spanOpen = false
 
         val ignorableDestinations = setOf(
@@ -435,6 +604,7 @@ object OpenDocAndTextParser {
 
         fun appendStyled(text: String) {
             if (state.skipGroup || text.isEmpty()) return
+            pendingPlain.append(text)
             val escaped = text.escapeHtml()
             val styles = mutableListOf<String>()
             if (state.bold) styles.add("font-weight:700")
@@ -451,9 +621,15 @@ object OpenDocAndTextParser {
             closeSpan()
             val s = pendingPara.toString().trim()
             if (s.isNotEmpty()) {
-                out.append("<p>$s</p>")
+                blocks.add(
+                    A4Paginator.Block.Paragraph(
+                        html = "<p>$s</p>",
+                        plainText = pendingPlain.toString().trim()
+                    )
+                )
             }
             pendingPara = StringBuilder()
+            pendingPlain = StringBuilder()
         }
 
         var i = 0
@@ -534,7 +710,7 @@ object OpenDocAndTextParser {
                                     }
                                     "page" -> {
                                         flushPara()
-                                        out.append("<hr style=\"border:none;border-top:1px dashed rgba(128,128,128,0.35);margin:16px 0;\"/>")
+                                        blocks.add(A4Paginator.Block.PageBreak)
                                     }
                                 }
                             }
@@ -550,10 +726,17 @@ object OpenDocAndTextParser {
         }
         flushPara()
 
-        val bodyHtml = if (out.isBlank()) "<p>(No readable text in RTF file.)</p>" else out.toString()
+        if (blocks.isEmpty()) {
+            blocks.add(A4Paginator.Block.Paragraph("<p>(No readable text in RTF file.)</p>", "(No readable text in RTF file.)"))
+        }
+        val pages = A4Paginator.paginate(blocks)
         return ParsedDocument.RichHtmlDocument(
-            html = buildBaseDocumentHtml("<div class=\"doc-page\">$bodyHtml</div>", isDark),
-            totalPages = 1
+            html = buildBaseDocumentHtml(
+                pages.joinToString("\n"),
+                isDark = isDark,
+                useDarkPaper = useDarkPaper
+            ),
+            totalPages = pages.size
         )
     }
 
@@ -600,17 +783,30 @@ object OpenDocAndTextParser {
         }
     }
 
-    fun parseTextDocument(bytes: ByteArray, fileName: String, isDark: Boolean): ParsedDocument {
+    fun parseTextDocument(
+        bytes: ByteArray,
+        fileName: String,
+        isDark: Boolean,
+        useDarkPaper: Boolean = isDark
+    ): ParsedDocument {
         val text = decodeTextSmart(bytes)
         val ext = fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
         if (ext in setOf("json", "xml", "yaml", "yml", "ini", "cfg", "log")) {
             val chunks = text.chunked(3200).ifEmpty { listOf("(Empty file)") }
             val body = chunks.mapIndexed { idx, chunk ->
-                val meta = if (chunks.size > 1) "<div class=\"page-meta\">Page ${idx + 1} of ${chunks.size}</div>" else ""
-                "<div class=\"doc-page\">$meta<pre>${chunk.escapeHtml()}</pre></div>"
+                A4Paginator.wrapA4Page(
+                    innerHtml = "<pre>${chunk.escapeHtml()}</pre>",
+                    pageNumber = idx + 1,
+                    totalPages = chunks.size,
+                    pageClass = "doc-page"
+                )
             }.joinToString("\n")
             return ParsedDocument.RichHtmlDocument(
-                html = buildBaseDocumentHtml(body, isDark),
+                html = buildBaseDocumentHtml(
+                    body,
+                    isDark = isDark,
+                    useDarkPaper = useDarkPaper
+                ),
                 totalPages = chunks.size
             )
         }

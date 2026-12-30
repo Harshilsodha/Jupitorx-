@@ -1,0 +1,26 @@
+# Baseline Profile for Jupitorx (offline document viewer)
+# Guides ART ahead-of-time compilation for instant cold start and smooth 60fps scrolling/tab switching.
+
+HSPLcom/example/JupitorxApplication;-><init>()V
+HSPLcom/example/JupitorxApplication;->onCreate()V
+HSPLcom/example/MainActivity;-><init>()V
+HSPLcom/example/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/example/MainActivityKt;->**(**)**
+HSPLcom/example/viewmodel/MainViewModel;->**(**)**
+HSPLcom/example/data/local/**;->**(**)**
+HSPLcom/example/data/model/**;->**(**)**
+HSPLcom/example/data/preferences/**;->**(**)**
+HSPLcom/example/data/repository/**;->**(**)**
+HSPLcom/example/data/reader/**;->**(**)**
+HSPLcom/example/ui/theme/**;->**(**)**
+HSPLcom/example/ui/components/FloatingGlassTabBarKt;->**(**)**
+HSPLcom/example/ui/components/DocumentRowKt;->**(**)**
+HSPLcom/example/ui/components/DocumentThumbnailKt;->**(**)**
+HSPLcom/example/ui/components/FileIconKt;->**(**)**
+HSPLcom/example/ui/components/JupitorxComponentsKt;->**(**)**
+HSPLcom/example/ui/components/MotionModifiersKt;->**(**)**
+HSPLcom/example/ui/screens/HomeScreenKt;->**(**)**
+HSPLcom/example/ui/screens/FilesScreenKt;->**(**)**
+HSPLcom/example/ui/screens/SearchScreenKt;->**(**)**
+HSPLcom/example/ui/screens/SettingsScreenKt;->**(**)**
+HSPLcom/example/ui/screens/DocumentReaderScreenKt;->**(**)**

@@ -44,6 +44,7 @@ android {
     release {
       isCrunchPngs = false
       isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -109,6 +110,7 @@ dependencies {
   implementation(libs.haze)
   implementation(libs.haze.glass)
   implementation(libs.androidx.webkit)
+  implementation(libs.pdfbox.android)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
   // implementation(libs.firebase.firestore)

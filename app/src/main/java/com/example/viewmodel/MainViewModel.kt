@@ -25,11 +25,13 @@ import com.example.data.repository.PreferencesRepository
 import com.example.data.repository.UserPreferences
 import com.example.data.saf.SafHelper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
@@ -56,6 +58,7 @@ data class MainUiState(
     val recentSearches: List<SearchHistoryEntity> = emptyList(),
     val homeFilter: DocumentType? = null,
     val filesFilter: DocumentType? = null,
+    val filesFavouritesOnly: Boolean = false,
     val searchFilter: DocumentType? = null,
     val searchQuery: String = "",
     val selectedFolderId: Long? = null,
@@ -87,6 +90,7 @@ class MainViewModel(
     private val _tabBackStack = MutableStateFlow(listOf(MainTab.HOME))
     private val _homeFilter = MutableStateFlow<DocumentType?>(null)
     private val _filesFilter = MutableStateFlow<DocumentType?>(null)
+    private val _filesFavouritesOnly = MutableStateFlow(false)
     private val _searchFilter = MutableStateFlow<DocumentType?>(null)
     private val _searchQuery = MutableStateFlow("")
     private val _selectedFolderId = MutableStateFlow<Long?>(null)
@@ -96,21 +100,34 @@ class MainViewModel(
     private val _isSyncingFolders = MutableStateFlow(false)
     private val _storageStats = MutableStateFlow(SafHelper.StorageUsageStats(0L, 0, 0L))
 
-    private val _events = MutableSharedFlow<UiEvent>()
+    private val _events = MutableSharedFlow<UiEvent>(
+        replay = 0,
+        extraBufferCapacity = 32,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
     val events = _events.asSharedFlow()
+
+    private val _pendingOpenDocumentId = MutableStateFlow<Long?>(null)
+    val pendingOpenDocumentId: StateFlow<Long?> = _pendingOpenDocumentId.asStateFlow()
+
+    fun consumePendingOpenDocument(documentId: Long) {
+        if (_pendingOpenDocumentId.value == documentId) {
+            _pendingOpenDocumentId.value = null
+        }
+    }
 
     var hasPlayedHomeEntrance = false
 
     private val filterState = combine(
         _homeFilter,
-        _filesFilter,
+        combine(_filesFilter, _filesFavouritesOnly) { f, fav -> f to fav },
         _searchFilter,
         _searchQuery,
         combine(_selectedFolderId, _selectedCollectionId, _selectedDocumentIds) { f, c, s ->
             SelectionFilter(f, c, s)
         }
-    ) { homeF, filesF, searchF, query, sel ->
-        FilterState(homeF, filesF, searchF, query, sel.folderId, sel.collectionId, sel.selectedIds)
+    ) { homeF, filesPair, searchF, query, sel ->
+        FilterState(homeF, filesPair.first, filesPair.second, searchF, query, sel.folderId, sel.collectionId, sel.selectedIds)
     }
 
     private val coreDataState = combine(
@@ -176,6 +193,7 @@ class MainViewModel(
         val filesFiltered = data.all.asSequence()
             .filter { filters.selectedFolderId == null || it.folderId == filters.selectedFolderId }
             .filter { collectionDocIds == null || it.id in collectionDocIds }
+            .filter { !filters.filesFavouritesOnly || it.isFavourite }
             .filter { filters.filesFilter == null || it.documentType == filters.filesFilter }
             .toList()
 
@@ -187,9 +205,9 @@ class MainViewModel(
                 filesFiltered.sortedByDescending { maxOf(it.lastOpenedAt, it.dateAdded) }
             }
             SortOption.NAME -> if (asc) {
-                filesFiltered.sortedByDescending { it.displayName.lowercase() }
-            } else {
                 filesFiltered.sortedBy { it.displayName.lowercase() }
+            } else {
+                filesFiltered.sortedByDescending { it.displayName.lowercase() }
             }
             SortOption.SIZE -> if (asc) {
                 filesFiltered.sortedBy { it.sizeBytes }
@@ -230,6 +248,7 @@ class MainViewModel(
             recentSearches = data.searches,
             homeFilter = filters.homeFilter,
             filesFilter = filters.filesFilter,
+            filesFavouritesOnly = filters.filesFavouritesOnly,
             searchFilter = filters.searchFilter,
             searchQuery = filters.searchQuery,
             selectedFolderId = filters.selectedFolderId,
@@ -255,7 +274,8 @@ class MainViewModel(
 
     init {
         viewModelScope.launch {
-            documentRepository.ensureSampleDocumentsSeeded()
+            documentRepository.removeSampleDocuments()
+            documentRepository.cleanOrphanedPrivateCopies()
             refreshStorageStats()
         }
     }
@@ -293,10 +313,19 @@ class MainViewModel(
     }
 
     fun setFilesFilter(type: DocumentType?) {
+        _filesFavouritesOnly.value = false
         _filesFilter.value = type
     }
 
+    fun setFilesFavouritesOnly(enabled: Boolean) {
+        _filesFavouritesOnly.value = enabled
+        if (enabled) {
+            _filesFilter.value = null
+        }
+    }
+
     fun openSeeAllFiles() {
+        _filesFavouritesOnly.value = false
         _filesFilter.value = _homeFilter.value
         _selectedFolderId.value = null
         _selectedCollectionId.value = null
@@ -344,7 +373,8 @@ class MainViewModel(
                 refreshStorageStats()
                 if (doc != null) {
                     if (openAfter) {
-                        _events.emit(UiEvent.OpenDocument(doc.id))
+                        _pendingOpenDocumentId.value = doc.id
+                        _events.tryEmit(UiEvent.OpenDocument(doc.id))
                     } else {
                         _events.emit(UiEvent.ShowMessage("Added ${doc.displayName}"))
                     }
@@ -587,6 +617,15 @@ class MainViewModel(
         }
     }
 
+    fun registerGeneratedPdfSilently(file: java.io.File, pageCount: Int) {
+        viewModelScope.launch {
+            documentRepository.registerGeneratedPdf(file, pageCount)
+            refreshStorageStats()
+        }
+    }
+
+    fun shareLocalPdf(file: java.io.File) = documentRepository.shareLocalPdf(file)
+
     // Storage & Cache Manager
     fun refreshStorageStats() {
         viewModelScope.launch {
@@ -669,18 +708,8 @@ class MainViewModel(
         viewModelScope.launch { preferencesRepository.setKeepScreenOn(enabled) }
     }
 
-    fun restoreSampleDocuments() {
-        viewModelScope.launch {
-            documentRepository.restoreSampleDocuments()
-            _events.emit(UiEvent.ShowMessage("Sample documents restored"))
-        }
-    }
-
-    fun removeSampleDocuments() {
-        viewModelScope.launch {
-            documentRepository.removeSampleDocuments()
-            _events.emit(UiEvent.ShowMessage("Sample documents cleared"))
-        }
+    fun completeOnboarding() {
+        viewModelScope.launch { preferencesRepository.setOnboardingCompleted(true) }
     }
 
     private data class NavState(val selectedTab: MainTab, val direction: NavDirection, val canPopTab: Boolean)
@@ -688,6 +717,7 @@ class MainViewModel(
     private data class FilterState(
         val homeFilter: DocumentType?,
         val filesFilter: DocumentType?,
+        val filesFavouritesOnly: Boolean,
         val searchFilter: DocumentType?,
         val searchQuery: String,
         val selectedFolderId: Long?,
