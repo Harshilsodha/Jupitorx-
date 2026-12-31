@@ -83,6 +83,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -124,6 +125,7 @@ import com.example.ui.theme.JupitorxTextStyles
 import com.example.ui.theme.JupitorxTheme
 import com.example.ui.theme.ManropeFontFamily
 import com.example.ui.theme.NewsreaderFontFamily
+import com.example.ui.theme.PdfToolBarPalette
 import com.example.ui.theme.liquidGlass
 import dev.chrisbanes.haze.HazeState
 import kotlin.math.abs
@@ -843,6 +845,9 @@ internal fun PdfEditTopBar(
     modifier: Modifier = Modifier
 ) {
     val colors = JupitorxTheme.colors
+    val isDark = colors.isDark
+    val barBgBrush = remember(isDark) { PdfToolBarPalette.backgroundBrush(isDark) }
+    val barBorderBrush = remember(isDark) { PdfToolBarPalette.borderBrush(isDark) }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -854,12 +859,19 @@ internal fun PdfEditTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(54.dp)
-                .liquidGlass(
-                    hazeState = hazeState,
+                .shadow(
+                    elevation = if (isDark) 10.dp else 8.dp,
                     shape = CircleShape,
-                    shadowElevation = 6.dp,
-                    tintAlpha = 0.48f,
-                    blurRadius = 6.dp
+                    ambientColor = colors.softShadow,
+                    spotColor = colors.softShadow,
+                    clip = false
+                )
+                .clip(CircleShape)
+                .background(brush = barBgBrush, shape = CircleShape)
+                .border(
+                    width = if (isDark) 1.dp else 1.25.dp,
+                    brush = barBorderBrush,
+                    shape = CircleShape
                 )
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -980,6 +992,9 @@ internal fun PdfEditBottomDock(
     modifier: Modifier = Modifier
 ) {
     val colors = JupitorxTheme.colors
+    val isDark = colors.isDark
+    val barBgBrush = remember(isDark) { PdfToolBarPalette.backgroundBrush(isDark) }
+    val barBorderBrush = remember(isDark) { PdfToolBarPalette.borderBrush(isDark) }
     val selectedNote = session.selectedTextNote
     val currentPageHasEdits = remember(session.annotations, currentPageIndex) {
         session.annotations.any { it.pageIndex == currentPageIndex }
@@ -993,17 +1008,25 @@ internal fun PdfEditBottomDock(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // Contextual sub-bar (selected text quick formatting OR ink/highlight colors & thickness)
+        val contextShape = RoundedCornerShape(22.dp)
         Surface(
-            shape = RoundedCornerShape(22.dp),
+            shape = contextShape,
             color = Color.Transparent,
             modifier = Modifier
                 .fillMaxWidth()
-                .liquidGlass(
-                    hazeState = hazeState,
-                    shape = RoundedCornerShape(22.dp),
-                    shadowElevation = 6.dp,
-                    tintAlpha = 0.56f,
-                    blurRadius = 6.dp
+                .shadow(
+                    elevation = if (isDark) 10.dp else 8.dp,
+                    shape = contextShape,
+                    ambientColor = colors.softShadow,
+                    spotColor = colors.softShadow,
+                    clip = false
+                )
+                .clip(contextShape)
+                .background(brush = barBgBrush, shape = contextShape)
+                .border(
+                    width = if (isDark) 1.dp else 1.25.dp,
+                    brush = barBorderBrush,
+                    shape = contextShape
                 )
         ) {
             AnimatedContent(
@@ -1136,10 +1159,10 @@ internal fun PdfEditBottomDock(
                                     val selected = session.strokePreset == preset
                                     Surface(
                                         shape = CircleShape,
-                                        color = if (selected) colors.softAccent else Color.Transparent,
+                                        color = if (selected) colors.accent.copy(alpha = if (isDark) 0.24f else 0.16f) else Color.Transparent,
                                         border = BorderStroke(
                                             1.dp,
-                                            if (selected) colors.accent else colors.divider
+                                            if (selected) colors.accent else PdfToolBarPalette.controlBorder(isDark)
                                         ),
                                         modifier = Modifier
                                             .minimumInteractiveComponentSize()
@@ -1230,17 +1253,25 @@ internal fun PdfEditBottomDock(
         }
 
         // Primary tool row
+        val primaryBarShape = RoundedCornerShape(26.dp)
         Surface(
-            shape = RoundedCornerShape(26.dp),
+            shape = primaryBarShape,
             color = Color.Transparent,
             modifier = Modifier
                 .fillMaxWidth()
-                .liquidGlass(
-                    hazeState = hazeState,
-                    shape = RoundedCornerShape(26.dp),
-                    shadowElevation = 8.dp,
-                    tintAlpha = 0.56f,
-                    blurRadius = 6.dp
+                .shadow(
+                    elevation = if (isDark) 12.dp else 10.dp,
+                    shape = primaryBarShape,
+                    ambientColor = colors.softShadow,
+                    spotColor = colors.softShadow,
+                    clip = false
+                )
+                .clip(primaryBarShape)
+                .background(brush = barBgBrush, shape = primaryBarShape)
+                .border(
+                    width = if (isDark) 1.dp else 1.25.dp,
+                    brush = barBorderBrush,
+                    shape = primaryBarShape
                 )
         ) {
             Row(
@@ -1314,9 +1345,11 @@ private fun PdfEditToolButton(
     testTag: String
 ) {
     val colors = JupitorxTheme.colors
+    val isDark = colors.isDark
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = if (selected) colors.softAccent else Color.Transparent,
+        color = if (selected) colors.accent.copy(alpha = if (isDark) 0.26f else 0.16f) else Color.Transparent,
+        border = if (selected) BorderStroke(1.dp, colors.accent.copy(alpha = 0.40f)) else null,
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .heightIn(min = 50.dp)

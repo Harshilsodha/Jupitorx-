@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -87,8 +88,10 @@ fun PdfToolsScreen(
     availablePdfs: List<DocumentEntity>,
     initialTool: PdfToolType? = null,
     preselectedPdfIds: List<Long> = emptyList(),
+    initialSignPageIndex: Int = 0,
     isRootTab: Boolean = false,
     onSettingsClick: (() -> Unit)? = null,
+    onScanClick: (() -> Unit)? = null,
     onSubToolActiveChange: (Boolean) -> Unit = {},
     onOpenGeneratedPdf: (PdfToolOutput) -> Unit,
     onRegisterGeneratedPdf: (PdfToolOutput) -> Unit,
@@ -170,6 +173,7 @@ fun PdfToolsScreen(
                     PdfToolsHubContent(
                         isRootTab = isRootTab,
                         onSettingsClick = onSettingsClick,
+                        onScanClick = onScanClick,
                         onToolClick = onSelectTool,
                         onBack = onBack
                     )
@@ -262,6 +266,7 @@ fun PdfToolsScreen(
                     PdfSignToolScreen(
                         libraryPdfs = availablePdfs,
                         initialDocument = preselectedDocs.firstOrNull(),
+                        initialPageIndex = initialSignPageIndex,
                         onOpenOutput = onOpenGeneratedPdf,
                         onRegisterOutput = onRegisterGeneratedPdf,
                         onShareOutput = onShareFile,
@@ -284,6 +289,7 @@ fun PdfToolsScreen(
                     PdfToolsHubContent(
                         isRootTab = isRootTab,
                         onSettingsClick = onSettingsClick,
+                        onScanClick = onScanClick,
                         onToolClick = onSelectTool,
                         onBack = onBack
                     )
@@ -330,6 +336,7 @@ private data class ToolSection(
 private fun PdfToolsHubContent(
     isRootTab: Boolean,
     onSettingsClick: (() -> Unit)?,
+    onScanClick: (() -> Unit)?,
     onToolClick: (PdfToolType) -> Unit,
     onBack: () -> Unit
 ) {
@@ -391,6 +398,66 @@ private fun PdfToolsHubContent(
             ),
             verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
+            if (onScanClick != null) {
+                item(key = "scanner_hero_card") {
+                    Surface(
+                        shape = RoundedCornerShape(JupitorxRadius.Card),
+                        color = colors.accent.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.34f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(JupitorxRadius.Card))
+                            .clickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onScanClick()
+                            }
+                            .testTag("tools_scan_document_card")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(colors.accent),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DocumentScanner,
+                                    contentDescription = null,
+                                    tint = colors.onAccent,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Scan document",
+                                    fontFamily = ManropeFontFamily,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 15.5.sp,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Live border detection & auto-capture · 100% offline",
+                                    fontFamily = ManropeFontFamily,
+                                    fontSize = 12.5.sp,
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             item(key = "featured_tools_row") {
                 Row(
                     modifier = Modifier

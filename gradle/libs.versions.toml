@@ -25,10 +25,10 @@ kotlinxCoroutinesAndroid = "1.10.2"
 kotlinxCoroutinesCore = "1.10.2"
 accompanistPermissions = "0.37.3"
 playServicesLocation = "21.3.0"
-cameraCamera2 = "1.5.0"
-cameraLifecycle = "1.5.0"
-cameraView = "1.5.0"
-cameraCore = "1.5.0"
+cameraCamera2 = "1.7.0"
+cameraLifecycle = "1.7.0"
+cameraView = "1.7.0"
+cameraCore = "1.7.0"
 loggingInterceptor = "4.10.0"
 okhttp = "4.10.0"
 moshiKotlin = "1.15.2"
@@ -43,6 +43,10 @@ googleid = "1.1.1"
 haze = "2.2.0"
 webkit = "1.12.1"
 pdfboxAndroid = "2.0.27.0"
+opencv = "5.1.0"
+onnxruntimeAndroid = "1.32.0"
+mlkitTextRecognition = "16.0.1"
+tesseract4android = "4.9.0"
 
 
 [libraries]
@@ -101,6 +105,11 @@ haze = { group = "dev.chrisbanes.haze", name = "haze", version.ref = "haze" }
 haze-glass = { group = "dev.chrisbanes.haze", name = "haze-glass", version.ref = "haze" }
 androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
 pdfbox-android = { group = "com.tom-roush", name = "pdfbox-android", version.ref = "pdfboxAndroid" }
+opencv = { group = "org.opencv", name = "opencv", version.ref = "opencv" }
+onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxruntimeAndroid" }
+mlkit-text-recognition = { group = "com.google.mlkit", name = "text-recognition", version.ref = "mlkitTextRecognition" }
+mlkit-text-recognition-devanagari = { group = "com.google.mlkit", name = "text-recognition-devanagari", version.ref = "mlkitTextRecognition" }
+tesseract4android = { group = "cz.adaptech.tesseract4android", name = "tesseract4android", version.ref = "tesseract4android" }
 
 
 [plugins]

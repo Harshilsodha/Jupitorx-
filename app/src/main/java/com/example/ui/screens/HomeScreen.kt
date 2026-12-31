@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -34,10 +35,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,14 +56,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.local.DocumentEntity
 import com.example.data.model.DocumentType
 import com.example.data.model.SkyPeriod
@@ -71,7 +77,6 @@ import com.example.ui.components.FriendlyEmptyState
 import com.example.ui.components.JupitorxCircleIconButton
 import com.example.ui.components.LocalReducedMotion
 import com.example.ui.components.Motion
-import com.example.ui.components.StaticJupiterLogo
 import com.example.ui.components.groupedListRowShape
 import com.example.ui.components.pressScale
 import com.example.ui.theme.JupitorxRadius
@@ -100,6 +105,7 @@ fun HomeScreen(
     onSeeAllClick: () -> Unit,
     onOpenFileClick: () -> Unit,
     onSettingsClick: () -> Unit,
+    onScanClick: () -> Unit = {},
     listState: LazyListState,
     hazeState: HazeState,
     sharedTransitionScope: SharedTransitionScope,
@@ -171,7 +177,20 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(11.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        StaticJupiterLogo(size = 42.dp)
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(0.5.dp, colors.cardBorder),
+                            shadowElevation = 2.dp,
+                            color = Color.Transparent,
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.jupitorx_app_logo),
+                                contentDescription = "Jupitorx logo",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                         Column {
                             Text(
                                 text = "Jupitorx",
@@ -188,12 +207,23 @@ fun HomeScreen(
                         }
                     }
 
-                    JupitorxCircleIconButton(
-                        icon = Icons.Outlined.Settings,
-                        contentDescription = "Settings",
-                        onClick = onSettingsClick,
-                        modifier = Modifier.testTag("home_settings_button")
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        JupitorxCircleIconButton(
+                            icon = Icons.Rounded.DocumentScanner,
+                            contentDescription = "Scan document",
+                            onClick = onScanClick,
+                            modifier = Modifier.testTag("home_scan_button")
+                        )
+                        JupitorxCircleIconButton(
+                            icon = Icons.Outlined.Settings,
+                            contentDescription = "Settings",
+                            onClick = onSettingsClick,
+                            modifier = Modifier.testTag("home_settings_button")
+                        )
+                    }
                 }
             }
 
@@ -367,13 +397,31 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Jupitorx",
-                    fontFamily = NewsreaderFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 23.sp,
-                    color = colors.textPrimary
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(0.5.dp, colors.cardBorder),
+                        color = Color.Transparent,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.jupitorx_app_logo),
+                            contentDescription = "Jupitorx logo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Text(
+                        text = "Jupitorx",
+                        fontFamily = NewsreaderFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 23.sp,
+                        color = colors.textPrimary
+                    )
+                }
                 IconButton(
                     onClick = onSettingsClick,
                     modifier = Modifier.semantics { contentDescription = "Settings" }

@@ -19,6 +19,10 @@ android {
     versionCode = 1
     versionName = "1.0"
 
+    ndk {
+      abiFilters += listOf("arm64-v8a")
+    }
+
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
@@ -69,6 +73,16 @@ android {
     includeInApk = false
     includeInBundle = true
   }
+  packaging {
+    jniLibs {
+      useLegacyPackaging = false
+      excludes += setOf(
+        "**/armeabi-v7a/**",
+        "**/x86/**",
+        "**/x86_64/**"
+      )
+    }
+  }
 }
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
@@ -88,6 +102,7 @@ dependencies {
   // implementation(platform(libs.firebase.bom))
   // implementation(libs.accompanist.permissions)
   implementation(libs.androidx.activity.compose)
+  // CameraX removed (using Android Photo Picker instead of in-app camera)
   // implementation(libs.androidx.camera.camera2)
   // implementation(libs.androidx.camera.core)
   // implementation(libs.androidx.camera.lifecycle)
@@ -111,6 +126,13 @@ dependencies {
   implementation(libs.haze.glass)
   implementation(libs.androidx.webkit)
   implementation(libs.pdfbox.android)
+  // OpenCV & ONNX Runtime removed (pure-Android Matrix crop & Clean filter save ~65 MB raw + ~35 MB models)
+  // implementation(libs.opencv)
+  // implementation(libs.onnxruntime.android)
+  // OCR dependencies removed per user request (eliminates ~17.7 MB arm64-v8a .so + ~3.7 MB models)
+  // implementation(libs.mlkit.text.recognition)
+  // implementation(libs.mlkit.text.recognition.devanagari)
+  // implementation(libs.tesseract4android)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
   // implementation(libs.firebase.firestore)

@@ -112,6 +112,7 @@ import com.example.viewmodel.MainViewModel
 import com.example.viewmodel.NavDirection
 import com.example.viewmodel.UiEvent
 import dev.chrisbanes.haze.hazeSource
+import com.example.scanner.ui.CameraScannerScreen
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -122,6 +123,7 @@ sealed interface AppOverlay {
     data object Search : AppOverlay
     data object Settings : AppOverlay
     data object PdfTools : AppOverlay
+    data object Scanner : AppOverlay
     data class Reader(val documentId: Long) : AppOverlay
 }
 
@@ -324,6 +326,7 @@ private fun JupitorxAppRoot(
             "search" -> AppOverlay.Search
             "settings" -> AppOverlay.Settings
             "pdf_tools" -> AppOverlay.PdfTools
+            "scanner" -> AppOverlay.Scanner
             "reader" -> if (overlayDocId > 0L) AppOverlay.Reader(overlayDocId) else AppOverlay.None
             else -> AppOverlay.None
         }
@@ -363,6 +366,7 @@ private fun JupitorxAppRoot(
                 overlayKind = "settings"
             }
             AppOverlay.PdfTools -> overlayKind = "pdf_tools"
+            AppOverlay.Scanner -> overlayKind = "scanner"
             is AppOverlay.Reader -> {
                 overlayKind = "reader"
                 overlayDocId = target.documentId
@@ -646,6 +650,7 @@ private fun JupitorxAppRoot(
                                                 onDocumentMoreClick = { sheetDocument = it },
                                                 onSeeAllClick = viewModel::openSeeAllFiles,
                                                 onOpenFileClick = openSafFile,
+                                                onScanClick = { pushOverlay(AppOverlay.Scanner) },
                                                 onSettingsClick = { pushOverlay(AppOverlay.Settings) },
                                                 listState = homeListState,
                                                 hazeState = hazeState,
@@ -702,6 +707,7 @@ private fun JupitorxAppRoot(
                                                 preselectedPdfIds = emptyList(),
                                                 isRootTab = true,
                                                 onSettingsClick = { pushOverlay(AppOverlay.Settings) },
+                                                onScanClick = { pushOverlay(AppOverlay.Scanner) },
                                                 onSubToolActiveChange = { isToolsSubToolOpen = it },
                                                 onOpenGeneratedPdf = { output ->
                                                     viewModel.registerAndOpenGeneratedPdf(output.file, output.pageCount)
@@ -818,6 +824,15 @@ private fun JupitorxAppRoot(
                                     pdfToolsPreselectIds = emptyList()
                                     popOverlay()
                                 }
+                            )
+                        }
+
+                        AppOverlay.Scanner -> {
+                            CameraScannerScreen(
+                                onOpenExportedPdf = { pdfFile, pageCount ->
+                                    viewModel.registerAndOpenGeneratedPdf(pdfFile, pageCount)
+                                },
+                                onClose = popOverlay
                             )
                         }
 

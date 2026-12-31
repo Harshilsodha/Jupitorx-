@@ -88,10 +88,11 @@ object PdfThumbnailRenderer {
         context: Context,
         uri: Uri,
         pageIndex: Int,
-        maxEdgePx: Int = 360
+        maxEdgePx: Int = 360,
+        maxLowRamEdgePx: Int = 320
     ): Bitmap? = withContext(Dispatchers.IO) {
         val effectiveEdge = if (DeviceMemoryBudget.isLowRamDevice(context)) {
-            maxEdgePx.coerceAtMost(320)
+            maxEdgePx.coerceAtMost(maxLowRamEdgePx)
         } else {
             maxEdgePx
         }
@@ -148,6 +149,39 @@ object PdfThumbnailRenderer {
                         if (pageIndex !in 0 until renderer.pageCount) return@withLock null
                         renderer.openPage(pageIndex).use { page ->
                             renderPageOomSafe(page, effectiveEdge, retryHalfOnOom = true)
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+                null
+            } finally {
+                runCatching { tempFile?.delete() }
+            }
+        }
+    }
+
+    /**
+     * Reads the exact upright visual width & height of [pageIndex] in PDF points (1/72 inch),
+     * already accounting for CropBox and page rotation, without loading the whole PDF in PdfBox.
+     */
+    suspend fun readPageVisualSizePt(
+        context: Context,
+        uri: Uri,
+        pageIndex: Int
+    ): PdfPageSizePt? = withContext(Dispatchers.IO) {
+        renderMutex.withLock {
+            var tempFile: File? = null
+            try {
+                val (pfd, tmp, _) = openSeekablePfdWithSize(context, uri)
+                tempFile = tmp
+                pfd.use { fd ->
+                    PdfRenderer(fd).use { renderer ->
+                        if (pageIndex !in 0 until renderer.pageCount) return@withLock null
+                        renderer.openPage(pageIndex).use { page ->
+                            PdfPageSizePt(
+                                widthPt = page.width.toFloat().coerceAtLeast(1f),
+                                heightPt = page.height.toFloat().coerceAtLeast(1f)
+                            )
                         }
                     }
                 }

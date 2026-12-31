@@ -232,6 +232,62 @@ val DarkJupitorxColors = JupitorxColors(
     subtleChipSurface = DarkSoftAccent
 )
 
+/**
+ * Shared tinted surface palette matching the PDF viewer bottom toolbar so every
+ * PDF viewer and PDF tool bar stands out clearly above white pages in Light mode
+ * while staying cohesive in Dark mode.
+ */
+object PdfToolBarPalette {
+    fun backgroundBrush(isDark: Boolean): androidx.compose.ui.graphics.Brush =
+        if (isDark) {
+            androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(
+                    Color(0xFF1F2848).copy(alpha = 0.96f),
+                    Color(0xFF151C36).copy(alpha = 0.96f)
+                )
+            )
+        } else {
+            androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(
+                    Color(0xFFEAEEF9).copy(alpha = 0.97f),
+                    Color(0xFFDCE4F4).copy(alpha = 0.97f)
+                )
+            )
+        }
+
+    fun borderBrush(isDark: Boolean): androidx.compose.ui.graphics.Brush =
+        if (isDark) {
+            androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(
+                    Color(0xFF536394),
+                    Color(0xFF303D68)
+                )
+            )
+        } else {
+            androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(
+                    Color(0xFFAAB8D9),
+                    Color(0xFF8899C2)
+                )
+            )
+        }
+
+    fun dividerColor(isDark: Boolean): Color =
+        if (isDark) Color(0xFF3A497A) else Color(0xFF9FB0D4)
+
+    fun fadeColor(isDark: Boolean): Color =
+        if (isDark) Color(0xFF1A223F).copy(alpha = 0.96f) else Color(0xFFE2E8F6).copy(alpha = 0.97f)
+
+    fun controlSurface(isDark: Boolean): Color =
+        if (isDark) Color(0xCC1B2340) else Color(0xFFE4EAF7)
+
+    fun controlBorder(isDark: Boolean): Color =
+        if (isDark) Color(0xFF3E4D7C) else Color(0xFFA3B3D6)
+
+    fun sheetSurface(isDark: Boolean): Color =
+        if (isDark) DarkSheetSurface else Color(0xFFE6ECF8)
+}
+
 // ============================================================================
 // 2. SPACING GRID (Strict 4/8dp scale, 20dp screen margins)
 // ============================================================================

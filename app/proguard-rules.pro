@@ -38,6 +38,7 @@
 -dontwarn dev.chrisbanes.haze.**
 -dontwarn okio.**
 -dontwarn javax.xml.**
+
 -dontwarn org.w3c.**
 -dontwarn org.xml.**
 

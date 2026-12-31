@@ -1414,7 +1414,7 @@ fun DocumentReaderScreen(
         val topChromeReserve = statusBarTop + 76.dp
         val bottomChromeReserve = navBarBottom + 76.dp
         val pdfTopReserve = statusBarTop + PdfTopBarContentClearance
-        val pdfBottomReserve = navBarBottom + 16.dp
+        val pdfBottomReserve = if (isPdfMode && !isPdfLocked) navBarBottom + 88.dp else navBarBottom + 16.dp
         val availablePageWidth = (maxWidth - 24.dp).coerceAtLeast(180.dp)
         val availablePageHeight = (maxHeight - topChromeReserve - bottomChromeReserve).coerceAtLeast(180.dp)
 
@@ -2387,6 +2387,58 @@ fun DocumentReaderScreen(
             )
         }
 
+        // Floating Adobe Acrobat-style horizontally scrollable bottom tools bar for PDFs
+        AnimatedVisibility(
+            visible = isPdfMode &&
+                pdfController?.isValid == true &&
+                !isPdfLocked &&
+                !isLoading &&
+                errorMessage == null &&
+                !isPdfEditMode &&
+                !showFindBar &&
+                showChrome,
+            enter = slideInVertically(
+                animationSpec = tween(if (reducedMotion) 0 else 240, easing = FastOutSlowInEasing)
+            ) { it } + fadeIn(
+                animationSpec = tween(if (reducedMotion) 0 else 220, easing = FastOutSlowInEasing)
+            ),
+            exit = slideOutVertically(
+                animationSpec = tween(if (reducedMotion) 0 else 200, easing = FastOutSlowInEasing)
+            ) { it } + fadeOut(
+                animationSpec = tween(if (reducedMotion) 0 else 180, easing = FastOutSlowInEasing)
+            ),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            PdfViewerBottomToolsBar(
+                hazeState = readerHazeState,
+                isDecryptedLockedPdf = unlockedTempFile != null,
+                onEditPdf = {
+                    scope.launch {
+                        val check = PdfToolsEngine.checkPdfEditable(context, resolvedPdfUri)
+                        check.onSuccess {
+                            showFindBar = false
+                            findQuery = ""
+                            pdfSearchState = PdfSearchState.Idle
+                            showChrome = true
+                            isPdfEditMode = true
+                        }.onFailure { err ->
+                            pdfEditErrorMessage = (err as? PdfToolException)?.userMessage
+                                ?: "This PDF cannot be edited right now."
+                        }
+                    }
+                },
+                onOpenPdfTool = { tool ->
+                    showFindBar = false
+                    findQuery = ""
+                    pdfSearchState = PdfSearchState.Idle
+                    activePdfTool = tool
+                },
+                onOpenAllTools = {
+                    showAllPdfToolsSheet = true
+                }
+            )
+        }
+
         // Right-edge smooth continuous fast scrollbar with frosted "3 / 12" bubble (fades after 1.6s) across all multi-page viewers
         val canShowFastScrollbar = !isLoading && errorMessage == null &&
             !isPdfLocked &&
@@ -2628,6 +2680,7 @@ fun DocumentReaderScreen(
                     availablePdfs = listOf(toolTargetDoc),
                     initialTool = selectedTool,
                     preselectedPdfIds = listOf(toolTargetDoc.id),
+                    initialSignPageIndex = (displayedPage - 1).coerceAtLeast(0),
                     isRootTab = false,
                     onOpenGeneratedPdf = { output ->
                         activePdfTool = null

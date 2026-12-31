@@ -91,7 +91,7 @@ import com.example.ui.theme.JupitorxRadius
 import com.example.ui.theme.JupitorxSpacing
 import com.example.ui.theme.JupitorxTextStyles
 import com.example.ui.theme.JupitorxTheme
-import com.example.ui.theme.liquidGlass
+import com.example.ui.theme.PdfToolBarPalette
 import com.example.data.model.formatFileSize
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -122,6 +122,9 @@ fun PdfToolScaffold(
     content: @Composable (HazeState) -> Unit
 ) {
     val colors = JupitorxTheme.colors
+    val isDark = colors.isDark
+    val barBgBrush = remember(isDark) { PdfToolBarPalette.backgroundBrush(isDark) }
+    val barDividerColor = PdfToolBarPalette.dividerColor(isDark)
     val hazeState = rememberHazeState()
 
     BackHandler(onBack = onBack)
@@ -132,44 +135,55 @@ fun PdfToolScaffold(
             .background(colors.background)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Frosted top bar
-            Row(
+            // Tinted top bar matching the PDF viewer toolbar
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .liquidGlass(hazeState = hazeState, shape = RectangleShape)
-                    .statusBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .background(brush = barBgBrush)
             ) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("pdf_tool_back_button")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
-                        tint = colors.textPrimary
-                    )
-                }
-                Spacer(modifier = Modifier.width(4.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = JupitorxTextStyles.ScreenTitle.copy(fontSize = 24.sp, lineHeight = 30.sp),
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (!subtitle.isNullOrBlank()) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.testTag("pdf_tool_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = colors.textPrimary
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = subtitle,
-                            style = JupitorxTextStyles.FileDetail,
-                            color = colors.textSecondary,
+                            text = title,
+                            style = JupitorxTextStyles.ScreenTitle.copy(fontSize = 24.sp, lineHeight = 30.sp),
+                            color = colors.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        if (!subtitle.isNullOrBlank()) {
+                            Text(
+                                text = subtitle,
+                                style = JupitorxTextStyles.FileDetail,
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(barDividerColor)
+                )
             }
 
             Box(
@@ -182,14 +196,25 @@ fun PdfToolScaffold(
             }
 
             if (bottomBar != null) {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .liquidGlass(hazeState = hazeState, shape = RectangleShape)
-                        .navigationBarsPadding()
-                        .padding(horizontal = JupitorxSpacing.ScreenMargin, vertical = 12.dp)
+                        .background(brush = barBgBrush)
                 ) {
-                    bottomBar(hazeState)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(barDividerColor)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = JupitorxSpacing.ScreenMargin, vertical = 12.dp)
+                    ) {
+                        bottomBar(hazeState)
+                    }
                 }
             }
         }

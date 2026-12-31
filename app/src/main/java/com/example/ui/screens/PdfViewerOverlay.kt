@@ -15,6 +15,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -90,6 +91,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -119,6 +121,7 @@ import com.example.ui.theme.JupitorxTextStyles
 import com.example.ui.theme.JupitorxTheme
 import com.example.ui.theme.ManropeFontFamily
 import com.example.ui.theme.NewsreaderFontFamily
+import com.example.ui.theme.PdfToolBarPalette
 import com.example.ui.theme.formatDocumentText
 import com.example.ui.theme.liquidGlass
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
@@ -358,16 +361,26 @@ internal fun PdfFloatingTopBar(
             ),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        val isDark = colors.isDark
+        val barBgBrush = remember(isDark) { PdfToolBarPalette.backgroundBrush(isDark) }
+        val barBorderBrush = remember(isDark) { PdfToolBarPalette.borderBrush(isDark) }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(PdfTopBarHeight)
-                .liquidGlass(
-                    hazeState = hazeState,
+                .shadow(
+                    elevation = if (isDark) 10.dp else 8.dp,
                     shape = CircleShape,
-                    shadowElevation = 6.dp,
-                    tintAlpha = 0.42f,
-                    blurRadius = 6.dp
+                    ambientColor = colors.softShadow,
+                    spotColor = colors.softShadow,
+                    clip = false
+                )
+                .clip(CircleShape)
+                .background(brush = barBgBrush, shape = CircleShape)
+                .border(
+                    width = if (isDark) 1.dp else 1.25.dp,
+                    brush = barBorderBrush,
+                    shape = CircleShape
                 )
         ) {
             AnimatedContent(
@@ -872,14 +885,10 @@ internal fun PdfFloatingTopBar(
         ) {
             Surface(
                 shape = CircleShape,
-                color = Color.Transparent,
-                modifier = Modifier
-                    .padding(top = 6.dp)
-                    .liquidGlass(
-                        hazeState = hazeState,
-                        shape = CircleShape,
-                        shadowElevation = 3.dp
-                    )
+                color = PdfToolBarPalette.controlSurface(colors.isDark),
+                border = BorderStroke(1.dp, PdfToolBarPalette.controlBorder(colors.isDark)),
+                shadowElevation = 3.dp,
+                modifier = Modifier.padding(top = 6.dp)
             ) {
                 Text(
                     text = statusNotice.orEmpty(),
@@ -1335,7 +1344,7 @@ internal fun PdfViewerToolsSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = JupitorxRadius.SheetTopShape,
-        containerColor = colors.sheetSurface
+        containerColor = PdfToolBarPalette.sheetSurface(colors.isDark)
     ) {
         Column(
             modifier = Modifier

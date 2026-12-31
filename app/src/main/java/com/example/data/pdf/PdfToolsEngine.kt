@@ -2254,4 +2254,162 @@ object PdfToolsEngine {
             if (ownsTemp) runCatching { tempSrc?.delete() }
         }
     }
+
+    /**
+     * Writes one or more placed signatures into a brand-new PDF copy at exact PDF-point coordinates,
+     * dimensions, and rotations, accounting for CropBox and page rotation.
+     * Reuses a single PDImageXObject per unique PNG file across all pages and verifies the output
+     * opens cleanly in Android's PdfRenderer when [verifyWithRenderer] is true.
+     */
+    suspend fun saveSignedPdfExact(
+        context: Context,
+        sourceUri: Uri,
+        placements: List<PlacedSignature>,
+        outputName: String,
+        verifyWithRenderer: Boolean = true,
+        onProgress: (Float, String) -> Unit = { _, _ -> }
+    ): Result<PdfToolOutput> = withContext(Dispatchers.IO) {
+        val outFile = outputFile(context, outputName)
+        var tempSrc: File? = null
+        var ownsTemp = false
+        var doc: PDDocument? = null
+        try {
+            if (placements.isEmpty()) {
+                throw PdfToolException("Place at least one signature before saving.")
+            }
+            onProgress(0.06f, "Reading PDF…")
+            val (resolvedFile, owns) = resolveReadablePdfSource(context, sourceUri, "sign_exact_src_")
+            tempSrc = resolvedFile
+            ownsTemp = owns
+            ensureFreeStorage(outFile.parentFile ?: context.filesDir, resolvedFile.length())
+            val memSetting = memorySetting(context)
+
+            doc = PDDocument.load(resolvedFile, memSetting)
+            if (doc.isEncrypted) {
+                throw PdfToolException(
+                    userMessage = "This PDF is password-protected. Unlock it first before saving signatures.",
+                    isLocked = true
+                )
+            }
+            val total = doc.numberOfPages
+            if (total <= 0) {
+                throw PdfToolException("This PDF has no readable pages.")
+            }
+
+            // Cache one PDImageXObject per unique signature PNG so multi-page signing stays tiny
+            val xObjectCache = HashMap<String, PDImageXObject>()
+            val validPlacements = placements.filter { it.pageIndex in 0 until total }
+            if (validPlacements.isEmpty()) {
+                throw PdfToolException("No valid pages found for the placed signatures.")
+            }
+
+            validPlacements.forEachIndexed { idx, placed ->
+                coroutineContext.ensureActive()
+                val frac = 0.14f + 0.72f * ((idx + 1).toFloat() / validPlacements.size)
+                onProgress(frac, "Applying signature ${idx + 1} of ${validPlacements.size}…")
+
+                val pdImage = xObjectCache.getOrPut(placed.pngFilePath) {
+                    val bmp = PdfSignBitmapHelper.getCachedBitmap(placed.pngFilePath)
+                        ?: throw PdfToolException("Signature image could not be loaded.")
+                    LosslessFactory.createFromImage(doc, bmp)
+                }
+
+                val page = doc.getPage(placed.pageIndex)
+                val cropBox = page.cropBox ?: page.mediaBox
+                val m = PdfSignGeometry.computeExactRotatedPlacementMatrix(
+                    transform = placed.transform,
+                    lowerLeftX = cropBox.lowerLeftX,
+                    lowerLeftY = cropBox.lowerLeftY,
+                    cropWidth = cropBox.width.coerceAtLeast(1f),
+                    cropHeight = cropBox.height.coerceAtLeast(1f),
+                    pageRotationDeg = page.rotation
+                )
+
+                PDPageContentStream(
+                    doc,
+                    page,
+                    PDPageContentStream.AppendMode.APPEND,
+                    true,
+                    true
+                ).use { stream ->
+                    val alpha = placed.transform.opacity.coerceIn(0.1f, 1f)
+                    if (alpha < 0.995f) {
+                        val gs = com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState().apply {
+                            nonStrokingAlphaConstant = alpha
+                            strokingAlphaConstant = alpha
+                        }
+                        stream.saveGraphicsState()
+                        stream.setGraphicsStateParameters(gs)
+                        stream.drawImage(
+                            pdImage,
+                            com.tom_roush.pdfbox.util.Matrix(m[0], m[1], m[2], m[3], m[4], m[5])
+                        )
+                        stream.restoreGraphicsState()
+                    } else {
+                        stream.drawImage(
+                            pdImage,
+                            com.tom_roush.pdfbox.util.Matrix(m[0], m[1], m[2], m[3], m[4], m[5])
+                        )
+                    }
+                }
+            }
+
+            coroutineContext.ensureActive()
+            onProgress(0.90f, "Saving signed PDF…")
+            val loadedDoc = doc ?: throw PdfToolException("Could not open the PDF document for saving.")
+            writeWithTempStaging(outFile) { tmpOut ->
+                loadedDoc.save(tmpOut)
+            }
+            loadedDoc.close()
+            doc = null
+
+            if (verifyWithRenderer) {
+                onProgress(0.96f, "Verifying signed PDF…")
+                verifyPdfOpensInRenderer(outFile).onFailure { err ->
+                    runCatching { outFile.delete() }
+                    throw PdfToolException(
+                        userMessage = "Signed PDF failed verification: ${err.message ?: "unreadable output"}",
+                        cause = err
+                    )
+                }
+            }
+
+            onProgress(1f, "Done")
+            Result.success(
+                PdfToolOutput(
+                    file = outFile,
+                    pageCount = total,
+                    sizeBytes = outFile.length(),
+                    originalSizeBytes = resolvedFile.length()
+                )
+            )
+        } catch (t: Throwable) {
+            runCatching { outFile.delete() }
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            Result.failure(mapPdfError(t, "Could not save the signed PDF."))
+        } finally {
+            runCatching { doc?.close() }
+            if (ownsTemp) runCatching { tempSrc?.delete() }
+        }
+    }
+
+    /**
+     * Verifies a written PDF file opens cleanly in Android's native [PdfRenderer].
+     */
+    private fun verifyPdfOpensInRenderer(file: File): Result<Int> = runCatching {
+        if (!file.exists() || file.length() == 0L) {
+            error("Output file is missing or empty.")
+        }
+        android.os.ParcelFileDescriptor.open(
+            file,
+            android.os.ParcelFileDescriptor.MODE_READ_ONLY
+        ).use { pfd ->
+            android.graphics.pdf.PdfRenderer(pfd).use { renderer ->
+                val pages = renderer.pageCount
+                if (pages <= 0) error("Output PDF has 0 pages.")
+                pages
+            }
+        }
+    }
 }
+

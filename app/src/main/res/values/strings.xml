@@ -52,4 +52,24 @@
     <string name="cd_toggle_view">Switch between list and grid view</string>
     <string name="cd_sort_documents">Sort documents</string>
     <string name="cd_clear_search">Clear search</string>
+    <string name="scanner_title">Scan document</string>
+    <string name="scanner_permission_title">Camera access needed</string>
+    <string name="scanner_permission_body">Allow camera access to detect document borders and scan offline. Photos never leave your device.</string>
+    <string name="scanner_permission_allow">Allow camera</string>
+    <string name="scanner_permission_settings">Open settings</string>
+    <string name="scanner_permission_gallery">Import photo instead</string>
+    <string name="scanner_hint_align">Align document inside frame</string>
+    <string name="scanner_hint_hold_steady">Hold steady</string>
+    <string name="scanner_hint_move_closer">Move closer</string>
+    <string name="scanner_hint_too_dark">Too dark</string>
+    <string name="scanner_hint_glare">Glare detected</string>
+    <string name="scanner_hint_ready">Capturing…</string>
+    <string name="scanner_auto_on">Auto</string>
+    <string name="scanner_auto_off">Manual</string>
+    <string name="scanner_cd_shutter">Capture document</string>
+    <string name="scanner_cd_torch_on">Turn torch off</string>
+    <string name="scanner_cd_torch_off">Turn torch on</string>
+    <string name="scanner_cd_import_gallery">Import from gallery</string>
+    <string name="scanner_cd_close">Close scanner</string>
+    <string name="scanner_cd_pages">View captured pages</string>
 </resources>
